@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private RecordingSession? session;
     private bool busy, allowClose;
     private bool exiting;
+    private int? scheduledMinutes;
     private readonly LocalDataStore store = new(App.DataDirectory);
     private readonly Forms.NotifyIcon tray;
     private readonly Forms.ContextMenuStrip trayMenu;
@@ -60,6 +61,7 @@ public partial class MainWindow : Window
             LevelMeter.Value = session.Level;
             DeviceText.Text = session.DeviceName;
             tray.Text = "Voice Keep · 録音中 " + TimeText.Text;
+            UpdateScheduleStatus();
         };
         timer.Start();
         Loaded += async (_, _) =>
@@ -87,6 +89,7 @@ public partial class MainWindow : Window
         busy = true;
         RecordButton.IsEnabled = false;
         FolderButton.IsEnabled = false;
+        SchedulePanel.IsEnabled = false;
         if (session is not null)
         {
             StateText.Text = "録音停止処理中";
@@ -98,7 +101,7 @@ public partial class MainWindow : Window
         OpenButton.IsEnabled = false;
         try
         {
-            var started = await RecordingSession.StartAsync(folder);
+            var started = await RecordingSession.StartAsync(folder, scheduledMinutes: scheduledMinutes);
             session = started;
             DeviceText.Text = started.DeviceName;
             StateText.Text = "録音中";
@@ -106,6 +109,7 @@ public partial class MainWindow : Window
             RecordButton.IsEnabled = true;
             ResultText.Text = "録音中です。マイクの音声は取得しません。";
             busy = false;
+            SchedulePanel.IsEnabled = true;
             observation = ObserveCompletion(started);
         }
         catch (Exception ex) { ShowError(ex.Message); Notify("録音を開始できませんでした", ex.Message, true); ResetControls(); }
@@ -117,6 +121,9 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             session = null;
+            scheduledMinutes = null;
+            ScheduleInput.Text = "120";
+            UpdateScheduleStatus();
             ShowError("録音の終了処理に失敗しました: " + ex.Message);
             Notify("録音終了エラー", ex.Message, true);
             ResetControls();
@@ -129,11 +136,13 @@ public partial class MainWindow : Window
         busy = true;
         RecordButton.IsEnabled = false;
         FolderButton.IsEnabled = false;
+        SchedulePanel.IsEnabled = false;
         lastFile = result.FilePath;
         OpenButton.IsEnabled = lastFile is not null;
         TimeText.Text = result.Elapsed.ToString(@"hh\:mm\:ss");
         LevelMeter.Value = 0;
-        StateText.Text = result.Error is null ? "保存しました" : "エラー";
+        string automaticReason = result.ScheduledStopMinutes is int minutes ? $"終了予約の{minutes}分に達したため" : "最大120分に達したため";
+        StateText.Text = result.Error is null ? result.Outcome == RecordingOutcome.AutomaticStop ? "自動停止して保存しました" : "保存しました" : "エラー";
         string? historyError = null;
         if (lastFile is not null)
         {
@@ -141,15 +150,19 @@ public partial class MainWindow : Window
             catch (Exception ex) { historyError = "録音は保存しましたが、履歴を保存できませんでした: " + ex.Message; }
         }
         ResultText.Text = (result.Error is null ? "" : result.Error + "\n") +
+            (result.Outcome == RecordingOutcome.AutomaticStop ? automaticReason + "、録音を停止しました。\n" : "") +
             (lastFile is null ? "ファイルの確定に失敗しました。" : $"{Path.GetFileName(lastFile)}\n保存 {result.Saved:hh\\:mm\\:ss} · カット {result.Cut:hh\\:mm\\:ss}") +
             (historyError is null ? "" : "\n" + historyError);
         if (historyError is not null) StateText.Text = "エラー";
         if (result.Error is not null || historyError is not null)
             Notify("録音・保存エラー", result.Error ?? historyError!, true);
         else if (result.Outcome == RecordingOutcome.AutomaticStop)
-            Notify("録音を自動停止しました", "最大120分に達したため、録音を停止して保存しました。", false);
+            Notify("録音を自動停止しました", automaticReason + "、録音を停止して保存しました。", false);
         if (historyWindow is not null) await historyWindow.RefreshAsync();
         session = null;
+        scheduledMinutes = null;
+        ScheduleInput.Text = "120";
+        UpdateScheduleStatus();
         tray.Text = "Voice Keep · 待機中";
         ResetControls();
     }
@@ -160,6 +173,57 @@ public partial class MainWindow : Window
         RecordButton.Content = "録音を開始";
         RecordButton.IsEnabled = !exiting;
         FolderButton.IsEnabled = !exiting;
+        SchedulePanel.IsEnabled = !exiting;
+    }
+
+    private bool ReadSchedule(out int minutes) => int.TryParse(ScheduleInput.Text, out minutes) && minutes is >= 1 and <= 120;
+
+    private void ScheduleInputChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        if (ApplyScheduleButton is null || ScheduleValidationText is null) return;
+        bool valid = ReadSchedule(out _);
+        ApplyScheduleButton.IsEnabled = valid;
+        ScheduleValidationText.Visibility = valid ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void IncreaseScheduleClick(object sender, RoutedEventArgs e) => StepSchedule(1);
+    private void DecreaseScheduleClick(object sender, RoutedEventArgs e) => StepSchedule(-1);
+    private void StepSchedule(int step)
+    {
+        int value = int.TryParse(ScheduleInput.Text, out int parsed) ? parsed : 120;
+        ScheduleInput.Text = ((int)Math.Clamp((long)value + step, 1, 120)).ToString();
+    }
+
+    private void ApplyScheduleClick(object sender, RoutedEventArgs e)
+    {
+        if (busy || exiting || !ReadSchedule(out int minutes)) return;
+        var active = session;
+        if (active is not null && !active.TrySetScheduledStop(minutes))
+        {
+            if (active.Completion.IsCompleted) return;
+            var answer = System.Windows.MessageBox.Show(this,
+                $"録音開始から{minutes}分はすでに経過しています。今すぐ録音を停止して保存しますか？",
+                "終了予約の確認", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
+            if (answer != MessageBoxResult.OK || session != active || busy || exiting) return;
+            if (!active.TrySetScheduledStop(minutes, confirmElapsed: true)) return;
+        }
+        scheduledMinutes = minutes;
+        UpdateScheduleStatus();
+    }
+
+    private void ClearScheduleClick(object sender, RoutedEventArgs e)
+    {
+        if (busy || exiting) return;
+        if (session is not null && !session.TrySetScheduledStop(null)) return;
+        scheduledMinutes = null;
+        UpdateScheduleStatus();
+    }
+
+    private void UpdateScheduleStatus()
+    {
+        ScheduleStatusText.Text = scheduledMinutes is int minutes
+            ? $"現在の予約：開始から{minutes}分で終了" + (session is null ? "" : $"（残り約{Math.Max(0, Math.Ceiling(minutes - session.Elapsed.TotalMinutes))}分）")
+            : "予約なし（最大120分）";
     }
 
     private void ShowError(string message) { StateText.Text = "エラー"; ResultText.Text = message; }
@@ -260,6 +324,7 @@ public partial class MainWindow : Window
     {
         if (exiting) return;
         exiting = true;
+        SchedulePanel.IsEnabled = false;
         RecordButton.IsEnabled = false;
         FolderButton.IsEnabled = false;
         exitMenu.Enabled = false;

@@ -211,6 +211,92 @@ public sealed class RecordingGuardTests : IDisposable
         Assert.Equal(1, released);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(120)]
+    public async Task ScheduledDeadlineStopsAndFinalizesPendingAudio(int minutes)
+    {
+        var clock = new ManualClock();
+        var environment = EnvironmentForTest() with
+        {
+            Clock = clock,
+            Delay = async (_, cancellation) => { await Task.Yield(); cancellation.ThrowIfCancellationRequested(); clock.Advance(TimeSpan.FromMinutes(minutes)); }
+        };
+        var source = new Source((emit, ready, cancellation) =>
+        {
+            emit(new CaptureBlock(new float[321]));
+            ready("Synthetic device");
+            cancellation.WaitHandle.WaitOne();
+        });
+        var session = await RecordingSession.StartAsync(folder, source, environment, minutes);
+        var result = await session.Completion.WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal(RecordingOutcome.AutomaticStop, result.Outcome);
+        Assert.Equal(minutes, result.ScheduledStopMinutes);
+        Assert.Null(result.Error);
+        Assert.NotNull(result.FilePath);
+        Assert.True(result.Saved > TimeSpan.Zero);
+        Assert.Empty(IncompleteRecordings.Find(folder));
+        Assert.Equal(1, released);
+        Assert.False(session.TrySetScheduledStop(2));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ScheduleCanBeExtendedAndClearedOrConfirmedAfterDeadline(bool clear)
+    {
+        var clock = new ManualClock();
+        using var ticks = new SemaphoreSlim(0);
+        using var checkedDeadline = new SemaphoreSlim(0);
+        var environment = EnvironmentForTest() with
+        {
+            Clock = clock,
+            Delay = async (_, cancellation) => { checkedDeadline.Release(); await ticks.WaitAsync(cancellation); }
+        };
+        var source = new Source((_, ready, cancellation) => { ready("Synthetic device"); cancellation.WaitHandle.WaitOne(); });
+        var session = await RecordingSession.StartAsync(folder, source, environment, 1);
+        try
+        {
+            await checkedDeadline.WaitAsync(TimeSpan.FromSeconds(20));
+            Assert.True(session.TrySetScheduledStop(3));
+            clock.Advance(TimeSpan.FromMinutes(2));
+            ticks.Release();
+            Assert.True(await checkedDeadline.WaitAsync(TimeSpan.FromSeconds(20)));
+            Assert.False(session.Completion.IsCompleted);
+            Assert.False(session.TrySetScheduledStop(1)); // Cancel: the previous three-minute deadline stays active.
+            if (clear)
+            {
+                Assert.True(session.TrySetScheduledStop(null));
+                clock.Advance(TimeSpan.FromMinutes(1));
+                ticks.Release();
+                Assert.True(await checkedDeadline.WaitAsync(TimeSpan.FromSeconds(20)));
+                Assert.False(session.Completion.IsCompleted);
+                clock.Advance(TimeSpan.FromMinutes(117));
+            }
+            else Assert.True(session.TrySetScheduledStop(1, confirmElapsed: true));
+            ticks.Release();
+            var result = await session.Completion.WaitAsync(TimeSpan.FromSeconds(20));
+            Assert.Equal(RecordingOutcome.AutomaticStop, result.Outcome);
+            Assert.Equal(clear ? (int?)null : 1, result.ScheduledStopMinutes);
+            Assert.Null(result.Error);
+            Assert.Equal(1, released);
+        }
+        finally { await session.StopAsync(); }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(121)]
+    public async Task InvalidScheduleIsRejectedBeforeCapture(int minutes)
+    {
+        bool captured = false;
+        var source = new Source((_, _, _) => captured = true);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => RecordingSession.StartAsync(folder, source, EnvironmentForTest(), minutes));
+        Assert.False(captured);
+        Assert.Empty(Directory.GetFiles(folder));
+    }
+
     public void Dispose()
     {
         foreach (string file in Directory.GetFiles(folder)) File.Delete(file);

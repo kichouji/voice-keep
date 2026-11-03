@@ -12,6 +12,7 @@ public sealed record RecordingResult(string? FilePath, TimeSpan Elapsed, TimeSpa
     public DateTimeOffset EndedAt { get; init; }
     public long FileSize { get; init; }
     public RecordingOutcome Outcome { get; init; }
+    public int? ScheduledStopMinutes { get; init; }
     public RecordingHistoryEntry ToHistoryEntry() => new(SessionId, StartedAt, EndedAt, Elapsed, Saved, Cut,
         FilePath ?? throw new InvalidOperationException("ファイルが確定していません。"), FileSize, Outcome, Error);
 }
@@ -29,6 +30,8 @@ public sealed class RecordingSession
     private float level;
     private long cutSamples, startTimestamp, endTimestamp = -1;
     private int captureStarted;
+    private readonly object scheduleLock = new();
+    private int? scheduledStopMinutes;
     public Task<RecordingResult> Completion { get; private set; } = null!;
     public string DeviceName => Volatile.Read(ref deviceName);
     public TimeSpan Elapsed => Volatile.Read(ref captureStarted) == 0 ? TimeSpan.Zero : environment.Clock.GetElapsedTime(
@@ -36,19 +39,38 @@ public sealed class RecordingSession
     public TimeSpan Cut => TimeSpan.FromSeconds(Interlocked.Read(ref cutSamples) / 16000d);
     public float Level => Volatile.Read(ref level);
 
-    private RecordingSession(string folder, IAudioCapture? source, RecordingEnvironment environment)
-    { this.folder = folder; captureSource = source; this.environment = environment; }
+    private RecordingSession(string folder, IAudioCapture? source, RecordingEnvironment environment, int? scheduledMinutes)
+    { this.folder = folder; captureSource = source; this.environment = environment; scheduledStopMinutes = scheduledMinutes; }
 
-    public static Task<RecordingSession> StartAsync(string folder, IAudioCapture? captureSource = null) =>
-        StartAsync(folder, captureSource, new RecordingEnvironment());
+    public static Task<RecordingSession> StartAsync(string folder, IAudioCapture? captureSource = null, int? scheduledMinutes = null) =>
+        StartAsync(folder, captureSource, new RecordingEnvironment(), scheduledMinutes);
 
-    internal static async Task<RecordingSession> StartAsync(string folder, IAudioCapture? source, RecordingEnvironment environment)
+    internal static async Task<RecordingSession> StartAsync(string folder, IAudioCapture? source, RecordingEnvironment environment, int? scheduledMinutes = null)
     {
-        var session = new RecordingSession(folder, source, environment);
+        ValidateSchedule(scheduledMinutes);
+        var session = new RecordingSession(folder, source, environment, scheduledMinutes);
         session.Completion = Task.Run(session.RunAsync);
         try { await session.ready.Task; }
         catch { await session.Completion; throw; }
         return session;
+    }
+
+    private static void ValidateSchedule(int? minutes)
+    {
+        if (minutes is < 1 or > 120) throw new ArgumentOutOfRangeException(nameof(minutes), "終了予約は1～120分で指定してください。");
+    }
+
+    // The caller must explicitly confirm an elapsed deadline. Recheck on every application.
+    public bool TrySetScheduledStop(int? minutes, bool confirmElapsed = false)
+    {
+        ValidateSchedule(minutes);
+        lock (scheduleLock)
+        {
+            if (stop.IsCancellationRequested) return false;
+            if (minutes is int value && Elapsed >= TimeSpan.FromMinutes(value) && !confirmElapsed) return false;
+            scheduledStopMinutes = minutes;
+            return true;
+        }
     }
 
     public async Task<RecordingResult> StopAsync()
@@ -86,6 +108,7 @@ public sealed class RecordingSession
         int count = 0;
         DateTimeOffset startedAt = environment.Clock.GetLocalNow();
         bool automaticStop = false;
+        int? stoppedAtScheduledMinutes = null;
         long fileSize = 0;
 
         async Task MonitorAsync()
@@ -96,12 +119,17 @@ public sealed class RecordingSession
             {
                 while (!stop.IsCancellationRequested)
                 {
-                    if (Elapsed >= environment.Policy.MaximumDuration)
+                    lock (scheduleLock)
                     {
-                        automaticStop = true;
-                        Log("AutomaticStop", "最大実経過時間に達しました。");
-                        stop.Cancel();
-                        return;
+                        if (Elapsed >= environment.Policy.MaximumDuration ||
+                            scheduledStopMinutes is int minutes && Elapsed >= TimeSpan.FromMinutes(minutes))
+                        {
+                            automaticStop = true;
+                            stoppedAtScheduledMinutes = scheduledStopMinutes;
+                            Log("AutomaticStop", scheduledStopMinutes is null ? "最大実経過時間に達しました。" : $"終了予約の{scheduledStopMinutes}分に達しました。");
+                            stop.Cancel();
+                            return;
+                        }
                     }
                     if (environment.Clock.GetElapsedTime(lastCapacityCheck) >= environment.Policy.CapacityCheckInterval)
                     {
@@ -262,6 +290,7 @@ public sealed class RecordingSession
             TimeSpan.FromSeconds((trimmer?.CutSamples ?? 0) / 16000d), error?.Message)
         {
             SessionId = sessionId, StartedAt = startedAt, EndedAt = environment.Clock.GetLocalNow(), FileSize = final is null ? 0 : fileSize,
+            ScheduledStopMinutes = stoppedAtScheduledMinutes,
             Outcome = error is not null ? RecordingOutcome.Error : automaticStop ? RecordingOutcome.AutomaticStop : RecordingOutcome.ManualStop
         };
         Log("RecordingFinished", $"Outcome={result.Outcome}; Elapsed={result.Elapsed}; Saved={result.Saved}; Cut={result.Cut}; Bytes={result.FileSize}");
