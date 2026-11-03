@@ -1,0 +1,24 @@
+Microsoft Visual C++ Runtime (x64)
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+Unmodified binary runtime files from a locally installed Visual Studio Community 2026:
+VC/Redist/MSVC/14.51.36231/x64/Microsoft.VC145.CRT/
+
+Included files:
+  msvcp140.dll
+  msvcp140_1.dll
+  vcruntime140.dll
+  vcruntime140_1.dll
+
+These proprietary Microsoft components are not covered by the MIT or BSD licenses
+of other components in this application. Their use and redistribution are governed
+by the applicable Microsoft Software License Terms for Visual Studio.
+
+Official redistribution list:
+https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution
+
+Official Visual Studio license terms directory:
+https://visualstudio.microsoft.com/license-terms/
+
+The source version and SHA-256 checksums are recorded in:
+assets/native/vc-runtime-manifest.json

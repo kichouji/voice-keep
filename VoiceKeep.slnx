@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/VoiceKeep.App/VoiceKeep.App.csproj" />
+    <Project Path="src/VoiceKeep.Core/VoiceKeep.Core.csproj" />
+    <Project Path="src/VoiceKeep.Infrastructure/VoiceKeep.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/VoiceKeep.Core.Tests/VoiceKeep.Core.Tests.csproj" />
+    <Project Path="tests/VoiceKeep.Integration.Tests/VoiceKeep.Integration.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/VoiceKeep.Smoke/VoiceKeep.Smoke.csproj" />
+  </Folder>
+</Solution>
