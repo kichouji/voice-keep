@@ -38,6 +38,8 @@
       <TextBlock x:Name="FolderText" TextWrapping="Wrap" Foreground="#657188" FontSize="12" Margin="0,6,0,0" />
     </StackPanel>
     <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto"><StackPanel>
+      <CheckBox x:Name="McpEnabled" Content="この起動中のMCP連携を許可" Margin="0,0,0,6" />
+      <TextBlock Text="有効にすると、同じユーザーのAIクライアントが録音操作と履歴取得を行えます。音声は渡しません。" TextWrapping="Wrap" FontSize="11" Foreground="#657188" Margin="0,0,0,10" />
       <TextBlock x:Name="ResultText" Text="30秒以上の無発話を約1秒に短縮します。&#10;×で閉じても録音は継続します。" TextWrapping="Wrap" Margin="0,0,0,10" />
       <WrapPanel>
         <Button x:Name="OpenButton" Content="直前の録音を開く" IsEnabled="False" Click="OpenClick" />
@@ -47,7 +49,7 @@
     <DockPanel Grid.Row="4" VerticalAlignment="Bottom" Margin="0,16,0,0">
       <Button DockPanel.Dock="Right" Content="ライセンス" FontSize="10" Padding="4,2" Margin="6,0,0,0" Click="LicensesClick" />
       <Button DockPanel.Dock="Right" Content="終了" FontSize="10" Padding="4,2" Margin="6,0,0,0" Click="ExitClick" />
-      <TextBlock Text="試験版 0.3.2 · このPC内で処理" Foreground="#657188" FontSize="11" VerticalAlignment="Center" />
+      <TextBlock Text="試験版 0.4.0 · このPC内で処理" Foreground="#657188" FontSize="11" VerticalAlignment="Center" />
     </DockPanel>
   </Grid>
 </Window>

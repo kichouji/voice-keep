@@ -15,17 +15,20 @@ namespace VoiceKeep.App;
 
 public partial class MainWindow : Window
 {
-    private RecordingSession? session;
+    private readonly RecordingController controller;
+    private readonly LocalControlPipeServer controlPipe;
+    private RecordingSession? session => controller.ActiveSession;
+    private Guid? displayedResult;
     private bool busy, allowClose;
     private bool exiting;
-    private int? scheduledMinutes;
+    private int? scheduledMinutes => controller.GetStatus().ScheduledStopMinutes;
+    private string? displayedError;
     private readonly LocalDataStore store = new(App.DataDirectory);
     private readonly Forms.NotifyIcon tray;
     private readonly Forms.ContextMenuStrip trayMenu;
     private readonly Forms.ToolStripMenuItem exitMenu;
     private HistoryWindow? historyWindow;
     private Task operation = Task.CompletedTask;
-    private Task observation = Task.CompletedTask;
     private string folder = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
     private string? lastFile;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
@@ -41,6 +44,10 @@ public partial class MainWindow : Window
             FolderText.Text = folder;
         }
         catch (Exception ex) { ShowError("保存設定を読み込めませんでした: " + ex.Message); }
+        controller = new RecordingController(store, folder);
+        var endpoint = new RecordingControlEndpoint(controller, () => McpEnabled.IsChecked == true && !exiting, () => busy);
+        controlPipe = new LocalControlPipeServer(LocalControlProtocol.PipeName(App.DataDirectory), request =>
+            Dispatcher.InvokeAsync(() => endpoint.HandleAsync(request)).Task.Unwrap());
         trayMenu = new Forms.ContextMenuStrip();
         trayMenu.Items.Add("メイン画面を開く", null, (_, _) => Dispatcher.Invoke(RestoreWindow));
         trayMenu.Items.Add("録音履歴", null, (_, _) => Dispatcher.Invoke(ShowHistory));
@@ -56,6 +63,7 @@ public partial class MainWindow : Window
         tray.BalloonTipClicked += (_, _) => Dispatcher.Invoke(RestoreWindow);
         timer.Tick += (_, _) =>
         {
+            RefreshController();
             if (session is null) return;
             TimeText.Text = session.Elapsed.ToString(@"hh\:mm\:ss");
             LevelMeter.Value = session.Level;
@@ -90,50 +98,68 @@ public partial class MainWindow : Window
         RecordButton.IsEnabled = false;
         FolderButton.IsEnabled = false;
         SchedulePanel.IsEnabled = false;
-        if (session is not null)
+        if (session is { } active)
         {
             StateText.Text = "録音停止処理中";
-            await session.StopAsync(); // ObserveCompletion updates the UI after finalization.
-            await observation;
+            await controller.StopAsync(active.SessionId);
+            RefreshController();
+            ResetControls();
             return;
         }
         StateText.Text = "録音開始処理中";
         OpenButton.IsEnabled = false;
         try
         {
-            var started = await RecordingSession.StartAsync(folder, scheduledMinutes: scheduledMinutes);
-            session = started;
-            DeviceText.Text = started.DeviceName;
+            await controller.StartAsync(Guid.NewGuid());
+            DeviceText.Text = session?.DeviceName ?? "";
             StateText.Text = "録音中";
             RecordButton.Content = "録音を停止";
             RecordButton.IsEnabled = true;
             ResultText.Text = "録音中です。マイクの音声は取得しません。";
             busy = false;
             SchedulePanel.IsEnabled = true;
-            observation = ObserveCompletion(started);
         }
-        catch (Exception ex) { ShowError(ex.Message); Notify("録音を開始できませんでした", ex.Message, true); ResetControls(); }
-    }
-
-    private async Task ObserveCompletion(RecordingSession active)
-    {
-        try { await HandleCompletion(active); }
         catch (Exception ex)
         {
-            session = null;
-            scheduledMinutes = null;
-            ScheduleInput.Text = "120";
-            UpdateScheduleStatus();
-            ShowError("録音の終了処理に失敗しました: " + ex.Message);
-            Notify("録音終了エラー", ex.Message, true);
+            displayedError = controller.GetStatus().Error;
+            ShowError(ex.Message);
+            Notify("録音を開始できませんでした", ex.Message, true);
             ResetControls();
         }
     }
 
-    private async Task HandleCompletion(RecordingSession active)
+    private void RefreshController()
     {
-        var result = await active.Completion;
-        busy = true;
+        var status = controller.GetStatus();
+        if (controller.LastResult is { } result && displayedResult != result.SessionId)
+        {
+            displayedResult = result.SessionId;
+            ShowCompletion(result);
+            displayedError = status.Error;
+        }
+        if (status.State == "starting") StateText.Text = "録音開始処理中";
+        else if (status.State == "finalizing") StateText.Text = "録音停止処理中";
+        else if (status.State == "recording")
+        {
+            StateText.Text = "録音中";
+            ResultText.Text = "録音中です。マイクの音声は取得しません。";
+            OpenButton.IsEnabled = false;
+        }
+        else if (status.State == "error" && status.Error is not null && displayedError != status.Error)
+        {
+            ShowError(status.Error);
+            Notify("録音・保存エラー", status.Error, true);
+        }
+        displayedError = status.Error;
+        bool processing = status.State is "starting" or "finalizing" || busy || exiting;
+        RecordButton.Content = session is null ? "録音を開始" : "録音を停止";
+        RecordButton.IsEnabled = !processing;
+        FolderButton.IsEnabled = !processing && session is null;
+        SchedulePanel.IsEnabled = !processing;
+    }
+
+    private void ShowCompletion(RecordingResult result)
+    {
         RecordButton.IsEnabled = false;
         FolderButton.IsEnabled = false;
         SchedulePanel.IsEnabled = false;
@@ -143,12 +169,7 @@ public partial class MainWindow : Window
         LevelMeter.Value = 0;
         string automaticReason = result.ScheduledStopMinutes is int minutes ? $"終了予約の{minutes}分に達したため" : "最大120分に達したため";
         StateText.Text = result.Error is null ? result.Outcome == RecordingOutcome.AutomaticStop ? "自動停止して保存しました" : "保存しました" : "エラー";
-        string? historyError = null;
-        if (lastFile is not null)
-        {
-            try { await Task.Run(() => store.AppendHistory(result.ToHistoryEntry())); }
-            catch (Exception ex) { historyError = "録音は保存しましたが、履歴を保存できませんでした: " + ex.Message; }
-        }
+        string? historyError = controller.LastCompletion?.HistoryError;
         ResultText.Text = (result.Error is null ? "" : result.Error + "\n") +
             (result.Outcome == RecordingOutcome.AutomaticStop ? automaticReason + "、録音を停止しました。\n" : "") +
             (lastFile is null ? "ファイルの確定に失敗しました。" : $"{Path.GetFileName(lastFile)}\n保存 {result.Saved:hh\\:mm\\:ss} · カット {result.Cut:hh\\:mm\\:ss}") +
@@ -158,13 +179,16 @@ public partial class MainWindow : Window
             Notify("録音・保存エラー", result.Error ?? historyError!, true);
         else if (result.Outcome == RecordingOutcome.AutomaticStop)
             Notify("録音を自動停止しました", automaticReason + "、録音を停止して保存しました。", false);
-        if (historyWindow is not null) await historyWindow.RefreshAsync();
-        session = null;
-        scheduledMinutes = null;
-        ScheduleInput.Text = "120";
+        if (historyWindow is not null) _ = RefreshHistoryAsync();
+        if (session is null) ScheduleInput.Text = "120";
         UpdateScheduleStatus();
         tray.Text = "Voice Keep · 待機中";
-        ResetControls();
+    }
+
+    private async Task RefreshHistoryAsync()
+    {
+        try { if (historyWindow is not null) await historyWindow.RefreshAsync(); }
+        catch (Exception ex) { ShowError("履歴を表示できませんでした: " + ex.Message); }
     }
 
     private void ResetControls()
@@ -198,24 +222,22 @@ public partial class MainWindow : Window
     {
         if (busy || exiting || !ReadSchedule(out int minutes)) return;
         var active = session;
-        if (active is not null && !active.TrySetScheduledStop(minutes))
+        if (!controller.SetSchedule(minutes))
         {
-            if (active.Completion.IsCompleted) return;
+            if (active is null || active.Completion.IsCompleted) return;
             var answer = System.Windows.MessageBox.Show(this,
                 $"録音開始から{minutes}分はすでに経過しています。今すぐ録音を停止して保存しますか？",
                 "終了予約の確認", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
             if (answer != MessageBoxResult.OK || session != active || busy || exiting) return;
-            if (!active.TrySetScheduledStop(minutes, confirmElapsed: true)) return;
+            if (!controller.SetSchedule(minutes, confirmElapsed: true)) return;
         }
-        scheduledMinutes = minutes;
         UpdateScheduleStatus();
     }
 
     private void ClearScheduleClick(object sender, RoutedEventArgs e)
     {
         if (busy || exiting) return;
-        if (session is not null && !session.TrySetScheduledStop(null)) return;
-        scheduledMinutes = null;
+        if (!controller.SetSchedule(null)) return;
         UpdateScheduleStatus();
     }
 
@@ -282,9 +304,10 @@ public partial class MainWindow : Window
 
     private async void FolderClick(object sender, RoutedEventArgs e)
     {
-        if (busy || session is not null || exiting) return;
+        if (busy || session is not null || exiting || controller.GetStatus().State is "starting" or "finalizing") return;
+        busy = true;
         var picker = new Microsoft.Win32.OpenFolderDialog { Title = "録音の保存先", InitialDirectory = folder };
-        if (picker.ShowDialog(this) != true) return;
+        if (picker.ShowDialog(this) != true) { ResetControls(); return; }
         operation = ChangeFolderAsync(picker.FolderName);
         await operation;
     }
@@ -298,6 +321,7 @@ public partial class MainWindow : Window
         {
             await Task.Run(() => store.SaveSettings(new AppSettings(selectedFolder)));
             folder = selectedFolder;
+            controller.SetFolder(folder);
             FolderText.Text = folder;
         }
         catch (Exception ex) { ShowError("保存先の設定を保存できませんでした: " + ex.Message); }
@@ -330,8 +354,9 @@ public partial class MainWindow : Window
         exitMenu.Enabled = false;
         await operation;
         if (session is not null) StateText.Text = "録音停止処理中";
-        if (session is not null) await session.StopAsync();
-        await observation;
+        await controller.ExitAsync();
+        RefreshController();
+        await controlPipe.DisposeAsync();
         allowClose = true;
         timer.Stop();
         tray.Visible = false;

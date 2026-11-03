@@ -39,6 +39,7 @@ Visual Studioでは`VoiceKeep.slnx`を開き、`VoiceKeep.App`を起動プロジ
 | `src/VoiceKeep.Core` | 音声区間・サンプル時刻・発話保護・無発話カット・インターフェース |
 | `src/VoiceKeep.Infrastructure` | WASAPI、PCM変換、ONNX、Opus/Ogg、監視、ローカル保存 |
 | `src/VoiceKeep.App` | WPF画面、履歴、トレイ、通知、終了処理 |
+| `src/VoiceKeep.Mcp` | 公式C# SDKによるstdio MCP窓口。録音本体には名前付きパイプで接続 |
 | `tests/VoiceKeep.Core.Tests` | 境界値、サンプル連続性、発話保護 |
 | `tests/VoiceKeep.Integration.Tests` | 推論・変換・保存・障害注入・疑似デバイス |
 | `tools/VoiceKeep.Smoke` | 単体EXE検証、合成入力の加速負荷試験 |
@@ -70,6 +71,8 @@ CoreはWPF・Windows API・外部音声ライブラリへ依存させません�
 詳細と採用バージョンは[技術決定](docs/technical-decisions.md)を参照してください。
 
 ## 検証
+
+ローカルMCPの構成・接続・EXE検証は[MCP連携](docs/mcp.md)、実装計画は[MCP計画](docs/mcp-plan.md)を参照してください。`RecordingController`がUIとMCP共通の録音・確定・履歴保存を管理します。
 
 ### 自動テスト
 
@@ -129,7 +132,7 @@ GUIの設定・履歴は、次の引数でテスト用ディレクトリへ分�
 ## 発行と配布物の作成
 
 ```powershell
-$version = '0.3.2'
+$version = '0.4.0'
 ./scripts/dev.ps1 publish -OutputDirectory "artifacts/app-$version"
 ./scripts/dev.ps1 smoke
 ./scripts/verify-bundle.ps1
@@ -137,6 +140,8 @@ $version = '0.3.2'
 ```
 
 発行は`win-x64`、self-contained、single-file、ネイティブDLLの一時展開を指定しています。既定の`publish`出力は`artifacts/app`ですが、`prepare-release.ps1`は`artifacts/app-<version>`を読むため、上記のように出力先を合わせてください。
+
+Appの製品版数にはGitのコミットIDを自動付加しません（`IncludeSourceRevisionInInformationalVersion=false`）。`prepare-release.ps1`でEXEのProductVersionと指定版数を厳密に照合します。
 
 生成されるZIP：`artifacts/release/VoiceKeep-<version>-win-x64.zip`
 

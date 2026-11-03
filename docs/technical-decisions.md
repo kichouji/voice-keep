@@ -1,5 +1,15 @@
 # 技術決定と検証記録
 
+## ローカルMCP連携（2026年11月3日追加）
+
+- C# / .NETの`VoiceKeep.Mcp`を追加し、`ModelContextProtocol.Core` 2.3.1（Apache-2.0、パッケージのソースコミット`61420937cbef3eab895cafc8a89418811fb71f54`）を固定した。低レベルサーバーAPIを使い、HTTPホストと追加ランタイムを不要とする。SDKのライセンスと第三者通知を`docs/licenses/ModelContextProtocol*`へ収録した。
+- 推移的依存はMicrosoft.Extensions.AI.Abstractions 10.11.0、Microsoft.Extensions.Logging.AbstractionsとDependencyInjection.Abstractions 10.0.13（MIT）。ライセンス・第三者通知を`docs/licenses/Microsoft.Extensions*`へ収録した。音声ライブラリ、モデル、ネイティブ資産は更新していない。
+- 通常起動と`--mcp`を同じEXEの別モードに分けた。MCPモードはWPFを起動せず、多重起動Mutexを取得しない。本体がいない場合は同じEXEをShellExecuteで独立起動する。CreateProcess経由ではstdioをリダイレクトしても既存の継承可能ハンドルが残り、MCPのEOFを妨げたため、この経路を採用した。シェルコマンド文字列は組み立てず、`ProcessStartInfo.ArgumentList`で引数を渡す。
+- `RecordingController`が開始・停止・確定・履歴保存を所有し、UIとMCPは同じ制御を使用する。終了予約・エラー通知・自動停止・トレイ・終了待機を維持した。再送キャッシュは音声パイプラインを参照するasync状態機械ではなく、結果だけのTaskCompletionSourceを保持する。開始要求IDは本体の存続中256件まで保持し、上限時は新規開始を拒否する。
+- 名前付きパイプはCurrentUserOnly、ログオンセッションと正規化したデータディレクトリで分離する。既定データでは従来のMutex名を維持し、旧版との二重起動を防ぐ。stdioとIPCの容量・同時実行・待機時間を制限する。
+- MCP許可は起動ごとに画面で有効化する。4操作すべてに適用し、設定JSONのスキーマは変更しない。音声、絶対パス、生の保存例外はMCPへ返さない。同一ユーザー内の個別クライアント認証は行わない。
+- 詳細仕様と確認方法は[MCP連携](mcp.md)、計画は[MCP実装計画](mcp-plan.md)を参照する。実クライアントとの録音確認は自動検証の範囲に含めない。
+
 ## 終了予約の追加（2026年11月3日）
 
 - 予約は今回のセッションだけで保持し、設定・履歴JSONのスキーマは変更しない。履歴の結果は既存の「自動停止」を使う。

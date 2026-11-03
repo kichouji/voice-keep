@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/VoiceKeep.App/VoiceKeep.App.csproj" />
     <Project Path="src/VoiceKeep.Core/VoiceKeep.Core.csproj" />
+    <Project Path="src/VoiceKeep.Mcp/VoiceKeep.Mcp.csproj" />
     <Project Path="src/VoiceKeep.Infrastructure/VoiceKeep.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/tests/">

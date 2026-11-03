@@ -34,6 +34,7 @@ public sealed class RecordingSession
     private int? scheduledStopMinutes;
     public Task<RecordingResult> Completion { get; private set; } = null!;
     public string DeviceName => Volatile.Read(ref deviceName);
+    public Guid SessionId => sessionId;
     public TimeSpan Elapsed => Volatile.Read(ref captureStarted) == 0 ? TimeSpan.Zero : environment.Clock.GetElapsedTime(
         Interlocked.Read(ref startTimestamp), Interlocked.Read(ref endTimestamp) is var end && end >= 0 ? end : environment.Clock.GetTimestamp());
     public TimeSpan Cut => TimeSpan.FromSeconds(Interlocked.Read(ref cutSamples) / 16000d);
@@ -73,10 +74,15 @@ public sealed class RecordingSession
         }
     }
 
-    public async Task<RecordingResult> StopAsync()
+    internal void RequestStop()
     {
         try { stop.Cancel(); }
         catch (ObjectDisposedException) { }
+    }
+
+    public async Task<RecordingResult> StopAsync()
+    {
+        RequestStop();
         return await Completion;
     }
 
