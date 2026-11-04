@@ -20,14 +20,67 @@ public class DeviceCaptureCoordinatorTests
     private sealed class Device(string id, Action pump) : ILoopbackDevice
     {
         public string Id => id;
-        public string Name => "Speaker " + id;
+        public Func<string>? ReadName;
+        public Action? Starting;
+        public string Name => ReadName?.Invoke() ?? "Speaker " + id;
         public bool IsActive { get; set; } = true;
         public List<bool> Completions { get; } = new();
         public bool Disposed;
-        public void Start() { }
+        public void Start() => Starting?.Invoke();
         public void Pump() => pump();
         public void Complete(bool fillToNow) { if (Completions.Count == 0) Completions.Add(fillToNow); }
         public void Dispose() => Disposed = true;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SlowDeviceNameIsReadBeforeCaptureStartsIncludingAfterSwitch(bool switchDevice)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var clock = new ManualClock();
+        var provider = new Provider { Open = _ => throw new InvalidOperationException() };
+        var nameReads = new List<int>();
+        var blocks = new List<CaptureBlock>();
+        int ready = 0;
+        provider.Open = emit =>
+        {
+            string id = provider.DefaultId!;
+            int index = nameReads.Count;
+            nameReads.Add(0);
+            long? startedAt = null;
+            bool firstPump = true;
+            return new Device(id, () =>
+            {
+                if (firstPump)
+                {
+                    // A real 100 ms endpoint buffer can overflow while fetching display properties.
+                    Assert.NotNull(startedAt);
+                    Assert.True(clock.GetElapsedTime(startedAt.Value) < TimeSpan.FromMilliseconds(100));
+                    firstPump = false;
+                }
+                emit(new float[512]);
+                if (switchDevice && id == "A") provider.DefaultId = "B";
+                else cancellation.Cancel();
+            })
+            {
+                ReadName = () =>
+                {
+                    nameReads[index]++;
+                    clock.Advance(TimeSpan.FromMilliseconds(120));
+                    return "Speaker " + id;
+                },
+                Starting = () => startedAt = clock.GetTimestamp()
+            };
+        };
+        var coordinator = new DeviceCaptureCoordinator(provider, clock,
+            _ => clock.Advance(TimeSpan.FromMilliseconds(200)), (_, _) => { });
+        coordinator.Run(blocks.Add, _ => ready++, cancellation.Token);
+        Assert.Equal(1, ready);
+        Assert.Equal(switchDevice ? 2 : 1, provider.Opens);
+        Assert.All(nameReads, count => Assert.Equal(1, count));
+        Assert.Contains(blocks, block => block.DeviceName == "Speaker A");
+        if (switchDevice) Assert.Contains(blocks, block => block.DeviceName == "Speaker B");
     }
 
     [Fact]

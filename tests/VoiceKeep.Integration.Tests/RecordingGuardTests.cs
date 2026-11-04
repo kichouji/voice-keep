@@ -186,7 +186,7 @@ public sealed class RecordingGuardTests : IDisposable
     [Fact]
     public async Task LoggingFailuresCannotBreakRecordingOrFinalization()
     {
-        var environment = EnvironmentForTest() with { Log = (_, _, _) => throw new IOException("Injected logging failure") };
+        var environment = EnvironmentForTest() with { Log = _ => throw new IOException("Injected logging failure") };
         var source = new Source((emit, ready, _) => { ready("Generated"); emit(new CaptureBlock(new float[512])); });
         var session = await RecordingSession.StartAsync(folder, source, environment);
         var result = await session.Completion.WaitAsync(TimeSpan.FromSeconds(20));

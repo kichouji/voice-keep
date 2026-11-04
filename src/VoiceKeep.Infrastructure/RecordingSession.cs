@@ -26,6 +26,7 @@ public sealed class RecordingSession
     private readonly IAudioCapture? captureSource;
     private readonly RecordingEnvironment environment;
     private readonly Guid sessionId = Guid.NewGuid();
+    private BufferedRecordingLog log = null!;
     private string deviceName = "";
     private float level;
     private long cutSamples, startTimestamp, endTimestamp = -1;
@@ -88,7 +89,7 @@ public sealed class RecordingSession
 
     private void Log(string operation, string message)
     {
-        try { environment.Log(sessionId, operation, message); }
+        try { log.Write(operation, message); }
         catch (Exception) { }
     }
 
@@ -100,6 +101,8 @@ public sealed class RecordingSession
 
     private async Task<RecordingResult> RunAsync()
     {
+        await using var sessionLog = new BufferedRecordingLog(sessionId, environment.Clock, environment.Log);
+        log = sessionLog;
         string? partial = null, final = null;
         Exception? error = null, monitorError = null;
         IPcmAudioWriter? writer = null;

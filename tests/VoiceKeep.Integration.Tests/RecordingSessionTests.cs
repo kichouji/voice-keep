@@ -6,6 +6,63 @@ namespace VoiceKeep.Integration.Tests;
 
 public class RecordingSessionTests
 {
+    private sealed class SignallingCapture(TaskCompletionSource captured) : IAudioCapture
+    {
+        public void Run(Action<CaptureBlock> emit, Action<string> ready, CancellationToken cancellation)
+        {
+            ready("Synthetic device");
+            emit(new CaptureBlock(new float[512]));
+            captured.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task BlockedLogSinkDoesNotBlockReadyOrCaptureAndIsDrainedAfterSleepRelease()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), $"voicekeep-slow-log-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(folder);
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var captured = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sleepReleased = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var operations = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        Task<RecordingSession>? start = null;
+        try
+        {
+            var environment = TestRecordingEnvironment.Create() with
+            {
+                PreventSleep = () => new ActionLease(() => sleepReleased.TrySetResult()),
+                Log = entry =>
+                {
+                    entered.TrySetResult();
+                    if (!release.Wait(TimeSpan.FromSeconds(20))) throw new TimeoutException();
+                    operations.Enqueue(entry.Operation);
+                }
+            };
+            start = RecordingSession.StartAsync(folder, new SignallingCapture(captured), environment);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var session = await start.WaitAsync(TimeSpan.FromSeconds(10));
+            await captured.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await sleepReleased.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(session.Completion.IsCompleted);
+            release.Set();
+            var result = await session.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Null(result.Error);
+            Assert.Equal(512 / 16000d, result.Saved.TotalSeconds, 5);
+            Assert.Equal("RecordingFinished", operations.Last());
+        }
+        finally
+        {
+            release.Set();
+            if (start is not null)
+            {
+                var session = await start;
+                await session.Completion;
+            }
+            Directory.Delete(folder, true);
+        }
+    }
+
     private sealed class GeneratedCapture(bool fail) : IAudioCapture
     {
         public void Run(Action<CaptureBlock> emit, Action<string> ready, CancellationToken cancellation)

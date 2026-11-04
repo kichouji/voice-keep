@@ -11,7 +11,7 @@ public sealed class WindowsLoopback : IAudioCapture
     // Only called by an explicit recording operation. No microphone endpoint is opened.
     public void Run(Action<CaptureBlock> emit, Action<string> ready, CancellationToken cancellation)
     {
-        using var provider = new NativeLoopbackDeviceProvider();
+        using var provider = new NativeLoopbackDeviceProvider(log);
         var coordinator = new DeviceCaptureCoordinator(provider, TimeProvider.System,
             milliseconds => cancellation.WaitHandle.WaitOne(milliseconds), log);
         coordinator.Run(emit, ready, cancellation);

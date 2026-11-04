@@ -23,5 +23,5 @@ internal sealed record RecordingEnvironment
     public Func<string, VoiceKeep.Core.IPcmAudioWriter> CreateWriter { get; init; } = path => new OggOpusWriter(path);
     public Func<VoiceKeep.Core.IVoiceActivityDetector> CreateVad { get; init; } = () => new SileroVad();
     public Func<TimeSpan, CancellationToken, Task> Delay { get; init; } = Task.Delay;
-    public Action<Guid, string, string> Log { get; init; } = LocalRecordingLog.Write;
+    public Action<RecordingLogEntry> Log { get; init; } = LocalRecordingLog.Write;
 }

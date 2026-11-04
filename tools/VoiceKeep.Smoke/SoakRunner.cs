@@ -26,9 +26,9 @@ internal static class SoakRunner
             Clock = clock,
             CreateVad = () => new PacedVad(mode, clock, processed),
             PreventSleep = () => { sleep = new WindowsRecordingGuards.SleepRequest(); return new Lease(() => { sleep.Dispose(); sleepReleased++; }); },
-            Log = (_, operation, message) =>
+            Log = entry =>
             {
-                if (operation.Contains("Error", StringComparison.Ordinal)) Console.Error.WriteLine(operation + ": " + message);
+                if (entry.Operation.Contains("Error", StringComparison.Ordinal)) Console.Error.WriteLine(entry.Operation + ": " + entry.Message);
             }
         };
         // Keep the watchdog responsive in an accelerated run; application defaults remain unchanged.

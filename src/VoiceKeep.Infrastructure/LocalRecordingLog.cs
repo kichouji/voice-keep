@@ -7,7 +7,7 @@ internal static class LocalRecordingLog
     private static readonly object Gate = new();
     private static DateOnly lastPruned;
 
-    public static void Write(Guid session, string operation, string message)
+    public static void Write(RecordingLogEntry entry)
     {
         try
         {
@@ -15,12 +15,12 @@ internal static class LocalRecordingLog
             {
                 string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VoiceKeep", "logs");
                 Directory.CreateDirectory(root);
-                var now = DateTimeOffset.Now;
+                var now = entry.Timestamp;
                 string path = Path.Combine(root, $"voicekeep-{now:yyyyMMdd}.jsonl");
                 if (File.Exists(path) && new FileInfo(path).Length >= 2 * 1024 * 1024) File.Move(path, path + ".1", true);
-                string level = operation.Contains("Error", StringComparison.Ordinal) ? "Error" :
-                    operation.Contains("Warning", StringComparison.Ordinal) || operation.Contains("Recovery", StringComparison.Ordinal) ? "Warning" : "Information";
-                string line = JsonSerializer.Serialize(new { Timestamp = now, Level = level, SessionId = session, Operation = operation, Message = message });
+                string level = entry.Operation.Contains("Error", StringComparison.Ordinal) ? "Error" :
+                    entry.Operation.Contains("Warning", StringComparison.Ordinal) || entry.Operation.Contains("Recovery", StringComparison.Ordinal) ? "Warning" : "Information";
+                string line = JsonSerializer.Serialize(new { entry.Timestamp, Level = level, entry.SessionId, entry.Operation, entry.Message });
                 File.AppendAllText(path, line + Environment.NewLine);
                 var today = DateOnly.FromDateTime(now.LocalDateTime);
                 if (today != lastPruned)

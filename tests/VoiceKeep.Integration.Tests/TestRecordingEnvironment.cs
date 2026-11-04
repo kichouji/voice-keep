@@ -8,7 +8,7 @@ internal static class TestRecordingEnvironment
     {
         AvailableBytes = _ => long.MaxValue,
         PreventSleep = () => new ActionLease(() => { }),
-        Log = (_, _, _) => { }
+        Log = _ => { }
     };
 }
 

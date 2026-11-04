@@ -85,6 +85,14 @@ public partial class MainWindow : Window
         };
     }
 
+    private void HelpClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button button &&
+            button.ToolTip is System.Windows.Controls.ToolTip { Content: System.Windows.Controls.TextBlock text })
+            System.Windows.MessageBox.Show(this, text.Text,
+                System.Windows.Automation.AutomationProperties.GetName(button), MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
     private async void RecordClick(object sender, RoutedEventArgs e)
     {
         if (busy || exiting) return;
@@ -115,7 +123,7 @@ public partial class MainWindow : Window
             StateText.Text = "録音中";
             RecordButton.Content = "録音を停止";
             RecordButton.IsEnabled = true;
-            ResultText.Text = "録音中です。マイクの音声は取得しません。";
+            ResultText.Text = "";
             busy = false;
             SchedulePanel.IsEnabled = true;
         }
@@ -142,7 +150,7 @@ public partial class MainWindow : Window
         else if (status.State == "recording")
         {
             StateText.Text = "録音中";
-            ResultText.Text = "録音中です。マイクの音声は取得しません。";
+            ResultText.Text = "";
             OpenButton.IsEnabled = false;
         }
         else if (status.State == "error" && status.Error is not null && displayedError != status.Error)

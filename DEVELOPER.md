@@ -132,7 +132,7 @@ GUIの設定・履歴は、次の引数でテスト用ディレクトリへ分�
 ## 発行と配布物の作成
 
 ```powershell
-$version = '0.4.0'
+$version = '0.4.3'
 ./scripts/dev.ps1 publish -OutputDirectory "artifacts/app-$version"
 ./scripts/dev.ps1 smoke
 ./scripts/verify-bundle.ps1

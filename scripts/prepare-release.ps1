@@ -1,4 +1,4 @@
-param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '0.4.0')
+param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '0.4.3')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $source = Join-Path $repo "artifacts/app-$Version/VoiceKeep.App.exe"

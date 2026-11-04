@@ -61,12 +61,15 @@ internal sealed class DeviceCaptureCoordinator(ILoopbackDeviceProvider provider,
                     if (current is null)
                     {
                         current = provider.OpenDefault(samples => emit(new CaptureBlock(samples)));
+                        // FriendlyName can enumerate the Windows property store. Resolve it once
+                        // before Start so display/log metadata cannot consume the capture buffer.
+                        string name = current.Name;
                         current.Start();
                         openedAt = lastCheck = clock.GetTimestamp();
-                        emit(new CaptureBlock(Array.Empty<float>(), current.Name, true));
+                        emit(new CaptureBlock(Array.Empty<float>(), name, true));
                         reconnectingReported = false;
-                        if (!started) { ready(current.Name); started = true; }
-                        log("DeviceCaptureStarted", current.Name);
+                        if (!started) { ready(name); started = true; }
+                        log("DeviceCaptureStarted", name);
                     }
                     if (clock.GetElapsedTime(lastCheck) >= TimeSpan.FromMilliseconds(200))
                     {

@@ -6,11 +6,12 @@ using VoiceKeep.Core;
 
 namespace VoiceKeep.Infrastructure;
 
-internal sealed class NativeLoopbackDeviceProvider : ILoopbackDeviceProvider
+internal sealed class NativeLoopbackDeviceProvider(Action<string, string> log) : ILoopbackDeviceProvider
 {
+    public NativeLoopbackDeviceProvider() : this((_, _) => { }) { }
     private readonly MMDeviceEnumerator enumerator = new();
     public ILoopbackDevice OpenDefault(Action<float[]> emit) =>
-        new NativeLoopbackDevice(enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia), emit);
+        new NativeLoopbackDevice(enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia), emit, log);
     public string? GetDefaultId()
     {
         try { using var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia); return device.ID; }
@@ -33,7 +34,7 @@ internal sealed class NativeLoopbackDevice : ILoopbackDevice
     public string Name => device.FriendlyName;
     public bool IsActive => device.State == DeviceState.Active;
 
-    public NativeLoopbackDevice(MMDevice device, Action<float[]> emit)
+    public NativeLoopbackDevice(MMDevice device, Action<float[]> emit, Action<string, string> log)
     {
         this.device = device;
         try
@@ -44,6 +45,7 @@ internal sealed class NativeLoopbackDevice : ILoopbackDevice
             timeline = new CapturePacketTimeline(format.SampleRate);
             client.Initialize(AudioClientShareMode.Shared, AudioClientStreamFlags.Loopback, 1_000_000, 0, format, Guid.Empty);
             capture = client.AudioCaptureClient;
+            log("DeviceFormat", $"SampleRate={format.SampleRate}; Channels={format.Channels}; Bits={format.BitsPerSample}; Encoding={format.Encoding}; BufferFrames={client.BufferSize}");
         }
         catch { client?.Dispose(); device.Dispose(); throw; }
     }
@@ -80,7 +82,7 @@ internal sealed class NativeLoopbackDevice : ILoopbackDevice
                 if ((flags & AudioClientBufferFlags.TimestampError) != 0)
                     throw new InvalidDataException("音声パケットの時刻を取得できませんでした。");
                 if (receivedPacket && (flags & AudioClientBufferFlags.DataDiscontinuity) != 0)
-                    throw new DeviceUnavailableException("音声データの不連続を検出したため取得を再初期化します。");
+                    throw new DeviceUnavailableException($"音声データの不連続を検出したため取得を再初期化します。 Flags=0x{(int)flags:X}; Frames={frames}; DevicePosition={devicePosition}");
                 receivedPacket = true;
                 start = (long)Math.Round((qpc - origin) * (double)format.SampleRate / 10_000_000);
                 if (Math.Abs(start - (Now100ns() - origin) * (double)format.SampleRate / 10_000_000) > format.SampleRate * 2)
