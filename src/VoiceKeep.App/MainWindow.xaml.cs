@@ -183,6 +183,7 @@ public partial class MainWindow : Window
         StateText.Text = result.Error is null ? result.Outcome == RecordingOutcome.AutomaticStop ? "自動停止して保存しました" : "保存しました" : "エラー";
         string? historyError = controller.LastCompletion?.HistoryError;
         ResultText.Text = (result.Error is null ? "" : result.Error + "\n") +
+            (result.NoSpeechDetected ? "発話を検出しませんでした。\n" : "") +
             (result.Outcome == RecordingOutcome.AutomaticStop ? automaticReason + "、録音を停止しました。\n" : "") +
             (lastFile is null ? "ファイルの確定に失敗しました。" : $"{Path.GetFileName(lastFile)}\n保存 {result.Saved:hh\\:mm\\:ss} · カット {result.Cut:hh\\:mm\\:ss}") +
             (historyError is null ? "" : "\n" + historyError);

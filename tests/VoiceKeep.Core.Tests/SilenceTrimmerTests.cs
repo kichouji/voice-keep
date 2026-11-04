@@ -17,6 +17,7 @@ public class SilenceTrimmerTests
     {
         long written = 0;
         var trimmer = new SilenceTrimmer(16000, s => written += s.Length);
+        trimmer.Push(new float[] { -1 }, true);
         int remaining = (int)(seconds * 16000);
         var frame = new float[512];
         while (remaining > 0)
@@ -27,7 +28,7 @@ public class SilenceTrimmerTests
         }
         trimmer.Complete();
         trimmer.Complete();
-        Assert.Equal((long)(expected * 16000), written);
+        Assert.Equal(1 + (long)(expected * 16000), written);
         Assert.Equal(trimmer.InputSamples - written, trimmer.CutSamples);
     }
 
@@ -57,11 +58,86 @@ public class SilenceTrimmerTests
     {
         int written = 0;
         var trimmer = new SilenceTrimmer(1000, s => written += s.Length);
+        trimmer.Push(new float[] { -1 }, true);
         trimmer.Push(new float[20000], false);
         trimmer.Push(new float[100], true);
         trimmer.Push(new float[20000], false);
         trimmer.Complete();
-        Assert.Equal(40100, written);
+        Assert.Equal(40101, written);
         Assert.Equal(0, trimmer.CutSamples);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(999)]
+    [InlineData(1000)]
+    [InlineData(1001)]
+    [InlineData(10000)]
+    [InlineData(29999)]
+    [InlineData(30000)]
+    [InlineData(60037)]
+    public void LeadingSilenceKeepsOnlyTheLastSecondBeforeSpeechOrStop(int length)
+    {
+        foreach (int split in new[] { 1, 37, 512, 40000 })
+        foreach (bool speech in new[] { false, true })
+        {
+            var output = new List<float>();
+            var trim = new SilenceTrimmer(1000, s => output.AddRange(s.ToArray()));
+            var input = Enumerable.Range(0, length).Select(i => (float)i).ToArray();
+            for (int offset = 0; offset < input.Length; offset += split)
+            {
+                trim.Push(input.AsSpan(offset, Math.Min(split, input.Length - offset)), false);
+                Assert.Equal(Math.Max(0, trim.InputSamples - 1000), trim.CutSamples);
+                Assert.Empty(output);
+            }
+            // Empty speech input must not disable leading trimming or claim speech.
+            trim.Push(ReadOnlySpan<float>.Empty, true);
+            Assert.False(trim.HasSpeech);
+            if (speech) trim.Push(new float[] { -1 }, true);
+            trim.Complete();
+            trim.Complete();
+            var expected = input.TakeLast(1000);
+            if (speech) expected = expected.Append(-1);
+            Assert.Equal(expected, output);
+            Assert.Equal(speech, trim.HasSpeech);
+            Assert.Equal(trim.InputSamples - output.Count, trim.CutSamples);
+        }
+    }
+
+    [Fact]
+    public void SegmentBoundaryDoesNotRestartLeadingTrimmingAfterSpeech()
+    {
+        var output = new List<float>();
+        var trim = new SilenceTrimmer(1000, s => output.AddRange(s.ToArray()));
+        trim.Push(new float[] { -1 }, true);
+        trim.FlushSegment();
+        var pause = Enumerable.Range(0, 20000).Select(i => (float)i).ToArray();
+        trim.Push(pause, false);
+        trim.Complete();
+        Assert.Equal(new float[] { -1 }.Concat(pause), output);
+        Assert.Equal(0, trim.CutSamples);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LeadingSegmentsDoNotJoinAudioAcrossUnavailablePeriods(bool nextSegmentHasAudio)
+    {
+        var output = new List<float>();
+        var trim = new SilenceTrimmer(1000, s => output.AddRange(s.ToArray()));
+        var first = Enumerable.Range(0, 2000).Select(i => (float)i).ToArray();
+        trim.Push(first, false);
+        trim.FlushSegment();
+        trim.FlushSegment();
+        trim.Push(ReadOnlySpan<float>.Empty, false);
+        if (nextSegmentHasAudio)
+        {
+            trim.Push(new float[] { -2, -3 }, false);
+            trim.Push(new float[] { -1 }, true);
+        }
+        trim.Complete();
+        Assert.Equal(nextSegmentHasAudio ? new float[] { -2, -3, -1 } : first.TakeLast(1000), output);
+        Assert.Equal(trim.InputSamples - output.Count, trim.CutSamples);
     }
 }

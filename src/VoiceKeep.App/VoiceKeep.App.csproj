@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <StartupObject>VoiceKeep.App.Program</StartupObject>
-    <Version>0.4.4</Version>
+    <Version>0.4.5</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>

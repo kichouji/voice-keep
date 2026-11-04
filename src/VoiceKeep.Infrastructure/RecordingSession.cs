@@ -13,6 +13,7 @@ public sealed record RecordingResult(string? FilePath, TimeSpan Elapsed, TimeSpa
     public long FileSize { get; init; }
     public RecordingOutcome Outcome { get; init; }
     public int? ScheduledStopMinutes { get; init; }
+    public bool NoSpeechDetected { get; init; }
     public RecordingHistoryEntry ToHistoryEntry() => new(SessionId, StartedAt, EndedAt, Elapsed, Saved, Cut,
         FilePath ?? throw new InvalidOperationException("ファイルが確定していません。"), FileSize, Outcome, Error);
 }
@@ -267,6 +268,7 @@ public sealed class RecordingSession
             error ??= monitorError;
             try { FlushPendingFrame(error is not null); protection?.Complete(); }
             catch (Exception ex) { error ??= ex; Log("AudioFinalizeError", ex.Message); }
+            if (trimmer is not null) Interlocked.Exchange(ref cutSamples, trimmer.CutSamples);
             try
             {
                 writer?.Dispose();
@@ -300,6 +302,7 @@ public sealed class RecordingSession
         {
             SessionId = sessionId, StartedAt = startedAt, EndedAt = environment.Clock.GetLocalNow(), FileSize = final is null ? 0 : fileSize,
             ScheduledStopMinutes = stoppedAtScheduledMinutes,
+            NoSpeechDetected = error is null && final is not null && trimmer is { HasSpeech: false, InputSamples: > 0 },
             Outcome = error is not null ? RecordingOutcome.Error : automaticStop ? RecordingOutcome.AutomaticStop : RecordingOutcome.ManualStop
         };
         Log("RecordingFinished", $"Outcome={result.Outcome}; Elapsed={result.Elapsed}; Saved={result.Saved}; Cut={result.Cut}; Bytes={result.FileSize}");

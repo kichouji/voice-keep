@@ -82,7 +82,9 @@ public class RecordingSessionTests
         Directory.CreateDirectory(folder);
         try
         {
-            var session = await RecordingSession.StartAsync(folder, new GeneratedCapture(fail), TestRecordingEnvironment.Create());
+            // This test verifies finalization and sample retention, independently of VAD accuracy.
+            var environment = TestRecordingEnvironment.Create() with { CreateVad = () => new ScriptedVad(_ => 1) };
+            var session = await RecordingSession.StartAsync(folder, new GeneratedCapture(fail), environment);
             var result = await session.Completion.WaitAsync(TimeSpan.FromSeconds(20));
             Assert.NotNull(result.FilePath);
             Assert.True(File.Exists(result.FilePath));

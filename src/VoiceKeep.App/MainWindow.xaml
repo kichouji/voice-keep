@@ -5,7 +5,7 @@
     <DockPanel Margin="0,0,0,20">
       <Button DockPanel.Dock="Right" Content="使い方 ?" Style="{StaticResource QuietButton}" VerticalAlignment="Center" Padding="8,4" Margin="12,0,0,0" Click="HelpClick" AutomationProperties.Name="使い方の説明">
         <Button.ToolTip>
-          <ToolTip><TextBlock MaxWidth="340" TextWrapping="Wrap" Text="Windowsの既定の出力音声を録音します。マイクの音声は取得しません。&#10;&#10;30秒以上の無発話を約1秒に短縮し、30秒未満はそのまま保持します。&#10;&#10;×で閉じるとトレイに格納され、録音は継続します。アプリを終了するには「終了」を選んでください。" /></ToolTip>
+          <ToolTip><TextBlock MaxWidth="340" TextWrapping="Wrap" Text="Windowsの既定の出力音声を録音します。マイクの音声は取得しません。&#10;&#10;冒頭の無発話は発話直前の約1秒だけ残します。発話開始後は、30秒以上の無発話を約1秒に短縮し、30秒未満は保持します。&#10;&#10;×で閉じるとトレイに格納され、録音は継続します。アプリを終了するには「終了」を選んでください。" /></ToolTip>
         </Button.ToolTip>
       </Button>
       <StackPanel Orientation="Horizontal"><Image Source="/VoiceKeep.App;component/Assets/VoiceKeep.ico" Width="34" Height="34" Margin="0,0,10,0" /><TextBlock Text="Voice Keep" FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center" /></StackPanel>
@@ -78,7 +78,7 @@
     <DockPanel Grid.Row="4" VerticalAlignment="Bottom" Margin="0,16,0,0">
       <Button DockPanel.Dock="Right" Content="ライセンス" Style="{StaticResource QuietButton}" FontSize="11" Padding="6,4" MinHeight="28" Margin="6,0,0,0" Click="LicensesClick" />
       <Button DockPanel.Dock="Right" Content="終了" Style="{StaticResource QuietButton}" FontSize="11" Padding="6,4" MinHeight="28" Margin="6,0,0,0" Click="ExitClick" />
-      <TextBlock Text="試験版 0.4.4 · このPC内で処理" Foreground="{DynamicResource MutedBrush}" FontSize="11" VerticalAlignment="Center" />
+      <TextBlock Text="試験版 0.4.5 · このPC内で処理" Foreground="{DynamicResource MutedBrush}" FontSize="11" VerticalAlignment="Center" />
     </DockPanel>
   </Grid>
 </Window>

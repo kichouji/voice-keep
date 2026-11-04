@@ -8,11 +8,15 @@ public sealed class SilenceTrimmer
     private readonly PcmSink sink;
     private readonly float[] pending;
     private readonly float[] tail;
+    private readonly float[] leadingTail;
     private int pendingCount, tailPosition;
-    private bool extended, completed;
+    private int leadingCount, leadingPosition;
+    private bool extended, completed, leadingSegmentBoundary;
+    public bool HasSpeech { get; private set; }
     public long InputSamples { get; private set; }
     public long OutputSamples { get; private set; }
-    public long CutSamples => InputSamples - OutputSamples - (extended ? tail.Length : pendingCount);
+    public long CutSamples => InputSamples - OutputSamples -
+        (!HasSpeech ? leadingCount : extended ? tail.Length : pendingCount);
 
     public SilenceTrimmer(int sampleRate, PcmSink sink)
     {
@@ -20,16 +24,31 @@ public sealed class SilenceTrimmer
         this.sink = sink;
         pending = new float[checked(sampleRate * 30)];
         tail = new float[sampleRate / 2];
+        leadingTail = new float[sampleRate];
     }
 
     public void Push(ReadOnlySpan<float> samples, bool isSpeech)
     {
         if (completed) throw new InvalidOperationException("Already finalized.");
+        if (samples.IsEmpty) return;
+        // Never carry pre-roll from an old device into the first audio of a new segment.
+        // If no more audio arrives, Complete still preserves the last acquired second.
+        if (leadingSegmentBoundary)
+        {
+            leadingCount = leadingPosition = 0;
+            leadingSegmentBoundary = false;
+        }
         InputSamples += samples.Length;
         if (isSpeech)
         {
             FlushSilence();
+            HasSpeech = true;
             Write(samples);
+            return;
+        }
+        if (!HasSpeech)
+        {
+            BufferLeadingSilence(samples);
             return;
         }
         while (!samples.IsEmpty)
@@ -69,11 +88,43 @@ public sealed class SilenceTrimmer
     public void FlushSegment()
     {
         if (completed) throw new InvalidOperationException("Already finalized.");
+        if (!HasSpeech)
+        {
+            leadingSegmentBoundary = true;
+            return;
+        }
         FlushSilence();
+    }
+
+    private void BufferLeadingSilence(ReadOnlySpan<float> samples)
+    {
+        if (samples.Length >= leadingTail.Length)
+        {
+            samples[^leadingTail.Length..].CopyTo(leadingTail);
+            leadingCount = leadingTail.Length;
+            leadingPosition = 0;
+            return;
+        }
+        int first = Math.Min(samples.Length, leadingTail.Length - leadingPosition);
+        samples[..first].CopyTo(leadingTail.AsSpan(leadingPosition));
+        samples[first..].CopyTo(leadingTail);
+        leadingPosition = (leadingPosition + samples.Length) % leadingTail.Length;
+        leadingCount = Math.Min(leadingTail.Length, leadingCount + samples.Length);
     }
 
     private void FlushSilence()
     {
+        if (!HasSpeech)
+        {
+            if (leadingCount == leadingTail.Length)
+            {
+                Write(leadingTail.AsSpan(leadingPosition));
+                Write(leadingTail.AsSpan(0, leadingPosition));
+            }
+            else Write(leadingTail.AsSpan(0, leadingCount));
+            leadingCount = leadingPosition = 0;
+            return;
+        }
         if (extended)
         {
             Write(tail.AsSpan(tailPosition));

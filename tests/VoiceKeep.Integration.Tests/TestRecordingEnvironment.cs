@@ -1,4 +1,5 @@
 using VoiceKeep.Infrastructure;
+using VoiceKeep.Core;
 
 namespace VoiceKeep.Integration.Tests;
 
@@ -10,6 +11,14 @@ internal static class TestRecordingEnvironment
         PreventSleep = () => new ActionLease(() => { }),
         Log = _ => { }
     };
+}
+
+internal sealed class ScriptedVad(Func<int, float> probability) : IVoiceActivityDetector
+{
+    private int frame;
+    public float Predict(ReadOnlySpan<float> samples) => probability(frame++);
+    public void Reset() { }
+    public void Dispose() { }
 }
 
 internal sealed class ActionLease(Action release) : IDisposable
