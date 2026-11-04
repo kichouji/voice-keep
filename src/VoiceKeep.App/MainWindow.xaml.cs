@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private string? displayedError;
     private readonly LocalDataStore store = new(App.DataDirectory);
     private readonly Forms.NotifyIcon tray;
+    private readonly System.Drawing.Icon trayIcon;
     private readonly Forms.ContextMenuStrip trayMenu;
     private readonly Forms.ToolStripMenuItem exitMenu;
     private HistoryWindow? historyWindow;
@@ -36,6 +37,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        using (var stream = Application.GetResourceStream(new Uri("pack://application:,,,/VoiceKeep.App;component/Assets/VoiceKeep.ico")).Stream)
+        using (var icon = new System.Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize))
+            trayIcon = (System.Drawing.Icon)icon.Clone();
         if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) folder = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         FolderText.Text = folder;
         try
@@ -57,7 +61,7 @@ public partial class MainWindow : Window
         trayMenu.Items.Add(exitMenu);
         tray = new Forms.NotifyIcon
         {
-            Icon = System.Drawing.SystemIcons.Application, Text = "Voice Keep · 待機中", ContextMenuStrip = trayMenu, Visible = true
+            Icon = trayIcon, Text = "Voice Keep · 待機中", ContextMenuStrip = trayMenu, Visible = true
         };
         tray.DoubleClick += (_, _) => Dispatcher.Invoke(RestoreWindow);
         tray.BalloonTipClicked += (_, _) => Dispatcher.Invoke(RestoreWindow);
@@ -301,7 +305,7 @@ public partial class MainWindow : Window
         }
         new Window
         {
-            Owner = this, Title = "ライセンス・第三者通知", Width = 760, Height = 560,
+            Owner = this, Icon = Icon, Title = "ライセンス・第三者通知", Width = 760, Height = 560,
             Content = new System.Windows.Controls.TextBox
             {
                 Text = text.ToString(), IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
@@ -369,6 +373,7 @@ public partial class MainWindow : Window
         timer.Stop();
         tray.Visible = false;
         tray.Dispose();
+        trayIcon.Dispose();
         trayMenu.Dispose();
         Close();
         Application.Current.Shutdown();

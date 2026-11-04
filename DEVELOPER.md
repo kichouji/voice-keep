@@ -49,6 +49,14 @@ Visual Studioでは`VoiceKeep.slnx`を開き、`VoiceKeep.App`を起動プロジ
 
 CoreはWPF・Windows API・外部音声ライブラリへ依存させません。テストでは`IAudioCapture`と`RecordingEnvironment`を通じ、音声源・時計・容量・スリープ要求・推論・保存を差し替えます。
 
+## アプリケーションアイコン
+
+アプリケーションアイコンの原画・生成手順は[アイコン資産](src/VoiceKeep.App/Assets/README.md)を参照してください。`./scripts/build-icon.ps1`で原画PNGから複数サイズのICOを再生成します。通常のビルドでは収録済みICOを使い、生成ツールは実行しません。
+
+## UIスタイル
+
+ボタン・入力欄・チェック欄・履歴一覧の外観は`src/VoiceKeep.App/Themes/Controls.xaml`へ集約しています。表示方針と確認範囲は[UIの共通スタイル](docs/ui-style.md)を参照してください。変更時は通常・ホバー・押下・無効・キーボードフォーカスの各状態と、日本語の文字切れを確認します。
+
 ## 音声処理の要点
 
 ```text
@@ -132,7 +140,7 @@ GUIの設定・履歴は、次の引数でテスト用ディレクトリへ分�
 ## 発行と配布物の作成
 
 ```powershell
-$version = '0.4.3'
+$version = '0.4.4'
 ./scripts/dev.ps1 publish -OutputDirectory "artifacts/app-$version"
 ./scripts/dev.ps1 smoke
 ./scripts/verify-bundle.ps1

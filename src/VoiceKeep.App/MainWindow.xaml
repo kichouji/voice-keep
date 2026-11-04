@@ -1,50 +1,63 @@
 <Window x:Class="VoiceKeep.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Voice Keep" Width="480" Height="770" MinWidth="440" MinHeight="750" Background="#F3F5F8" Foreground="#202A3A" FontFamily="Yu Gothic UI" FontSize="14" WindowStartupLocation="CenterScreen" Closing="OnClosing">
+        Title="Voice Keep" Icon="/VoiceKeep.App;component/Assets/VoiceKeep.ico" Width="480" Height="770" MinWidth="440" MinHeight="750" Background="{DynamicResource CanvasBrush}" Foreground="{DynamicResource TextBrush}" UseLayoutRounding="True" FontFamily="Yu Gothic UI" FontSize="14" WindowStartupLocation="CenterScreen" Closing="OnClosing">
   <Grid Margin="26">
     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
     <DockPanel Margin="0,0,0,20">
-      <Button DockPanel.Dock="Right" Content="使い方 ?" VerticalAlignment="Center" Padding="8,4" Margin="12,0,0,0" Click="HelpClick" AutomationProperties.Name="使い方の説明">
+      <Button DockPanel.Dock="Right" Content="使い方 ?" Style="{StaticResource QuietButton}" VerticalAlignment="Center" Padding="8,4" Margin="12,0,0,0" Click="HelpClick" AutomationProperties.Name="使い方の説明">
         <Button.ToolTip>
           <ToolTip><TextBlock MaxWidth="340" TextWrapping="Wrap" Text="Windowsの既定の出力音声を録音します。マイクの音声は取得しません。&#10;&#10;30秒以上の無発話を約1秒に短縮し、30秒未満はそのまま保持します。&#10;&#10;×で閉じるとトレイに格納され、録音は継続します。アプリを終了するには「終了」を選んでください。" /></ToolTip>
         </Button.ToolTip>
       </Button>
-      <TextBlock Text="Voice Keep" FontSize="27" FontWeight="SemiBold" />
+      <StackPanel Orientation="Horizontal"><Image Source="/VoiceKeep.App;component/Assets/VoiceKeep.ico" Width="34" Height="34" Margin="0,0,10,0" /><TextBlock Text="Voice Keep" FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center" /></StackPanel>
     </DockPanel>
     <Border Grid.Row="1" Background="White" CornerRadius="12" Padding="22" Margin="0,0,0,18">
       <StackPanel>
-        <TextBlock x:Name="StateText" Text="待機中" FontWeight="SemiBold" />
+        <Border Style="{StaticResource StatusBadge}">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Text="●" FontSize="10" Margin="0,0,6,0" VerticalAlignment="Center">
+              <TextBlock.Style><Style TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding Text, ElementName=StateText}" Value="録音中"><Setter Property="Foreground" Value="{DynamicResource DangerBrush}" /></DataTrigger>
+                  <DataTrigger Binding="{Binding Text, ElementName=StateText}" Value="エラー"><Setter Property="Foreground" Value="{DynamicResource DangerBrush}" /></DataTrigger>
+                </Style.Triggers>
+              </Style></TextBlock.Style>
+            </TextBlock>
+            <TextBlock x:Name="StateText" Text="待機中" FontWeight="SemiBold" FontSize="12" />
+          </StackPanel>
+        </Border>
         <TextBlock x:Name="TimeText" Text="00:00:00" FontSize="42" FontFamily="Consolas" Margin="0,10,0,10" />
-        <ProgressBar x:Name="LevelMeter" Minimum="0" Maximum="1" Height="7" Foreground="#287A69" Background="#E8EDF3" />
-        <TextBlock x:Name="DeviceText" Text="Windowsの既定の出力音声を録音します" FontSize="12" Foreground="#657188" TextWrapping="Wrap" Margin="0,10,0,16" />
-        <Button x:Name="RecordButton" Content="録音を開始" Background="#A82E43" Foreground="White" BorderThickness="0" FontSize="16" FontWeight="SemiBold" Padding="14,12" Margin="0" Click="RecordClick" />
+        <ProgressBar x:Name="LevelMeter" Minimum="0" Maximum="1" Height="7" Foreground="{DynamicResource AccentBrush}" />
+        <TextBlock x:Name="DeviceText" Text="Windowsの既定の出力音声を録音します" FontSize="12" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,10,0,16" />
+        <Button x:Name="RecordButton" Content="録音を開始" Style="{StaticResource RecordButtonStyle}" Margin="0" Click="RecordClick" />
         <StackPanel x:Name="SchedulePanel" Margin="0,14,0,0">
           <TextBlock Text="終了予約（録音開始からの分数）" FontWeight="SemiBold" />
           <WrapPanel Margin="0,6,0,0" VerticalAlignment="Center">
-            <Grid Width="80" Margin="0,0,4,0">
-              <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="24" /></Grid.ColumnDefinitions>
-              <TextBox x:Name="ScheduleInput" Text="120" VerticalContentAlignment="Center" TextChanged="ScheduleInputChanged" AutomationProperties.Name="終了予約の分数" />
-              <StackPanel Grid.Column="1">
-                <RepeatButton Content="▲" FontSize="9" Height="18" Click="IncreaseScheduleClick" Delay="400" Interval="80" AutomationProperties.Name="1分増やす" />
-                <RepeatButton Content="▼" FontSize="9" Height="18" Click="DecreaseScheduleClick" Delay="400" Interval="80" AutomationProperties.Name="1分減らす" />
+            <Grid Width="96" Margin="0,0,4,0">
+              <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="28" /></Grid.ColumnDefinitions>
+              <TextBox x:Name="ScheduleInput" Text="120" Height="40" Padding="10,6" VerticalContentAlignment="Center" TextChanged="ScheduleInputChanged" AutomationProperties.Name="終了予約の分数" />
+              <StackPanel Grid.Column="1" Margin="4,0,0,0">
+                <RepeatButton Content="+" FontSize="13" Height="19" Margin="0,0,0,2" Click="IncreaseScheduleClick" Delay="400" Interval="80" AutomationProperties.Name="1分増やす" />
+                <RepeatButton Content="−" FontSize="13" Height="19" Click="DecreaseScheduleClick" Delay="400" Interval="80" AutomationProperties.Name="1分減らす" />
               </StackPanel>
             </Grid>
             <TextBlock Text="分" VerticalAlignment="Center" Margin="0,0,8,0" />
-            <Button x:Name="ApplyScheduleButton" Content="適用" Click="ApplyScheduleClick" Padding="10,5" />
-            <Button x:Name="ClearScheduleButton" Content="予約解除" Click="ClearScheduleClick" Padding="10,5" />
+            <Button x:Name="ApplyScheduleButton" Content="適用" Click="ApplyScheduleClick" Padding="12,8" MinHeight="40" />
+            <Button x:Name="ClearScheduleButton" Content="予約解除" Click="ClearScheduleClick" Padding="12,8" MinHeight="40" />
           </WrapPanel>
-          <TextBlock x:Name="ScheduleValidationText" Text="1～120の整数を指定してください。" Visibility="Collapsed" Foreground="#A82E43" FontSize="12" />
-          <TextBlock x:Name="ScheduleStatusText" Text="予約なし（最大120分）" TextWrapping="Wrap" Foreground="#657188" FontSize="12" Margin="0,6,0,0" />
+          <TextBlock x:Name="ScheduleValidationText" Text="1～120の整数を指定してください。" Visibility="Collapsed" Foreground="{DynamicResource DangerBrush}" FontSize="12" />
+          <TextBlock x:Name="ScheduleStatusText" Text="予約なし（最大120分）" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,6,0,0" />
         </StackPanel>
       </StackPanel>
     </Border>
     <StackPanel Grid.Row="2" Margin="0,0,0,16">
       <DockPanel><Button x:Name="FolderButton" DockPanel.Dock="Right" Content="変更" Margin="10,0,0,0" Click="FolderClick" /><TextBlock Text="保存先" FontWeight="SemiBold" VerticalAlignment="Center" /></DockPanel>
-      <TextBlock x:Name="FolderText" TextWrapping="Wrap" Foreground="#657188" FontSize="12" Margin="0,6,0,0" />
+      <TextBlock x:Name="FolderText" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,6,0,0" />
     </StackPanel>
     <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto"><StackPanel>
       <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
         <CheckBox x:Name="McpEnabled" Content="MCP連携を許可（今回のみ）" VerticalAlignment="Center" />
-        <Button Content="?" Width="26" Height="26" Padding="0" Margin="8,0,0,0" Click="HelpClick" AutomationProperties.Name="MCP連携の許可について">
+        <Button Content="?" Style="{StaticResource QuietButton}" MinHeight="28" Width="28" Height="28" Padding="0" Margin="8,0,0,0" Click="HelpClick" AutomationProperties.Name="MCP連携の許可について">
           <Button.ToolTip>
             <ToolTip><TextBlock MaxWidth="340" TextWrapping="Wrap" Text="同じWindowsユーザーで動くAIクライアントに、録音の開始・停止、状態・履歴の取得を許可します。&#10;&#10;音声データは渡しません。履歴にはファイル名や日時が含まれます。&#10;&#10;アプリを再起動すると許可は解除されます。" /></ToolTip>
           </Button.ToolTip>
@@ -63,9 +76,9 @@
       </WrapPanel>
     </StackPanel></ScrollViewer>
     <DockPanel Grid.Row="4" VerticalAlignment="Bottom" Margin="0,16,0,0">
-      <Button DockPanel.Dock="Right" Content="ライセンス" FontSize="10" Padding="4,2" Margin="6,0,0,0" Click="LicensesClick" />
-      <Button DockPanel.Dock="Right" Content="終了" FontSize="10" Padding="4,2" Margin="6,0,0,0" Click="ExitClick" />
-      <TextBlock Text="試験版 0.4.3 · このPC内で処理" Foreground="#657188" FontSize="11" VerticalAlignment="Center" />
+      <Button DockPanel.Dock="Right" Content="ライセンス" Style="{StaticResource QuietButton}" FontSize="11" Padding="6,4" MinHeight="28" Margin="6,0,0,0" Click="LicensesClick" />
+      <Button DockPanel.Dock="Right" Content="終了" Style="{StaticResource QuietButton}" FontSize="11" Padding="6,4" MinHeight="28" Margin="6,0,0,0" Click="ExitClick" />
+      <TextBlock Text="試験版 0.4.4 · このPC内で処理" Foreground="{DynamicResource MutedBrush}" FontSize="11" VerticalAlignment="Center" />
     </DockPanel>
   </Grid>
 </Window>

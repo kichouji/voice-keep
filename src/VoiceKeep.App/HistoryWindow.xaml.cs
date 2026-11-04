@@ -40,6 +40,7 @@ public partial class HistoryWindow : Window
     private void SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (OpenSelectedButton is not null) OpenSelectedButton.IsEnabled = HistoryGrid.SelectedItem is HistoryRow;
+        if (OpenFolderButton is not null) OpenFolderButton.IsEnabled = HistoryGrid.SelectedItem is HistoryRow;
     }
     private void OpenDoubleClick(object sender, MouseButtonEventArgs e)
     {
@@ -47,6 +48,23 @@ public partial class HistoryWindow : Window
             OpenSelected();
     }
     private void OpenClick(object sender, RoutedEventArgs e) => OpenSelected();
+    private void OpenFolderClick(object sender, RoutedEventArgs e)
+    {
+        if (HistoryGrid.SelectedItem is not HistoryRow selected) return;
+        try
+        {
+            string path = selected.Entry.FilePath;
+            string? folder = Path.GetDirectoryName(path);
+            if (folder is null || !Directory.Exists(folder))
+                throw new DirectoryNotFoundException("保存フォルダーが移動または削除されています。");
+            if (File.Exists(path))
+                Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true, Arguments = $"/select,\"{path}\"" });
+            else
+                Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true });
+            MessageText.Text = "保存フォルダーを開きました。";
+        }
+        catch (Exception ex) { MessageText.Text = "保存場所を開けませんでした: " + ex.Message; }
+    }
     private void OpenSelected()
     {
         if (HistoryGrid.SelectedItem is not HistoryRow selected) return;
