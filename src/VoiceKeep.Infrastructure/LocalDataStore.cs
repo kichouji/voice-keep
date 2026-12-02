@@ -22,7 +22,8 @@ public sealed class LocalDataStore
             string path = Path.Combine(directory, "settings.json");
             if (!File.Exists(path)) return null;
             var doc = Read<SettingsDocument>(path);
-            if (doc.Version != 1 || doc.Settings is null || string.IsNullOrWhiteSpace(doc.Settings.SaveFolder) || !Path.IsPathFullyQualified(doc.Settings.SaveFolder))
+            if (doc.Version != 1 || doc.Settings is null || string.IsNullOrWhiteSpace(doc.Settings.SaveFolder) ||
+                !Path.IsPathFullyQualified(doc.Settings.SaveFolder) || !SilenceThreshold.Options.Contains(doc.Settings.SilenceThresholdSeconds))
                 throw new InvalidDataException("保存設定の形式が不正です。元のファイルは保持されています。");
             return doc.Settings;
         }
@@ -34,6 +35,7 @@ public sealed class LocalDataStore
         {
             if (string.IsNullOrWhiteSpace(settings.SaveFolder) || !Path.IsPathFullyQualified(settings.SaveFolder))
                 throw new ArgumentException("保存先は絶対パスで指定してください。", nameof(settings));
+            SilenceThreshold.Validate(settings.SilenceThresholdSeconds);
             _ = LoadSettings(); // Never overwrite corrupt or newer-version user data.
             Write("settings.json", new SettingsDocument(1, settings));
         }

@@ -14,14 +14,41 @@ public sealed class LocalDataStoreTests : IDisposable
     public void PersistsSettingsAcrossInstancesAndBacksUpPreviousVersion()
     {
         Assert.Null(Store.LoadSettings());
-        var first = new AppSettings(Path.Combine(root, "日本語の録音"));
-        var second = new AppSettings(Path.Combine(root, "Other recordings"));
+        var first = new AppSettings(Path.Combine(root, "日本語の録音"), 10);
+        var second = first with { SaveFolder = Path.Combine(root, "Other recordings") };
         Store.SaveSettings(first);
         Store.SaveSettings(second);
         Assert.Equal(second, Store.LoadSettings());
         using var backup = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "settings.json.bak")));
         Assert.Equal(first.SaveFolder, backup.RootElement.GetProperty("Settings").GetProperty("SaveFolder").GetString());
+        Assert.Equal(10, backup.RootElement.GetProperty("Settings").GetProperty("SilenceThresholdSeconds").GetInt32());
         Assert.Empty(Directory.GetFiles(root, "*.tmp"));
+    }
+
+    [Fact]
+    public void LoadsFiveSecondsForExistingSettingsWithoutAThreshold()
+    {
+        Directory.CreateDirectory(root);
+        string previous = JsonSerializer.Serialize(new { Version = 1, Settings = new { SaveFolder = root } });
+        string path = Path.Combine(root, "settings.json");
+        File.WriteAllText(path, previous);
+        var loaded = Assert.IsType<AppSettings>(Store.LoadSettings());
+        Assert.Equal(root, loaded.SaveFolder);
+        Assert.Equal(5, loaded.SilenceThresholdSeconds);
+        Assert.Equal(previous, File.ReadAllText(path));
+        var updated = loaded with { SilenceThresholdSeconds = 30 };
+        Store.SaveSettings(updated);
+        Assert.Equal(updated, Store.LoadSettings());
+        Assert.Equal(previous, File.ReadAllText(path + ".bak"));
+    }
+
+    [Fact]
+    public void RejectsUnsupportedThresholdWithoutOverwritingSettings()
+    {
+        var settings = new AppSettings(root, 10);
+        Store.SaveSettings(settings);
+        Assert.Throws<ArgumentOutOfRangeException>(() => Store.SaveSettings(settings with { SilenceThresholdSeconds = 9 }));
+        Assert.Equal(settings, Store.LoadSettings());
     }
 
     [Fact]

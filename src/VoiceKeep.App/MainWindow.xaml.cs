@@ -30,7 +30,7 @@ public partial class MainWindow : Window
     private readonly Forms.ToolStripMenuItem exitMenu;
     private HistoryWindow? historyWindow;
     private Task operation = Task.CompletedTask;
-    private string folder = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
+    private AppSettings settings;
     private string? lastFile;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
 
@@ -40,18 +40,28 @@ public partial class MainWindow : Window
         using (var stream = Application.GetResourceStream(new Uri("pack://application:,,,/VoiceKeep.App;component/Assets/VoiceKeep.ico")).Stream)
         using (var icon = new System.Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize))
             trayIcon = (System.Drawing.Icon)icon.Clone();
+        string folder = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
         if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) folder = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        FolderText.Text = folder;
+        settings = new AppSettings(folder);
         try
         {
-            folder = store.LoadSettings()?.SaveFolder ?? folder;
-            FolderText.Text = folder;
+            settings = store.LoadSettings() ?? settings;
         }
         catch (Exception ex) { ShowError("保存設定を読み込めませんでした: " + ex.Message); }
-        controller = new RecordingController(store, folder);
+        controller = new RecordingController(store, settings);
+        FolderText.Text = settings.SaveFolder;
+        SilenceThresholdInput.ItemsSource = SilenceThreshold.Options;
+        SilenceThresholdInput.SelectedItem = settings.SilenceThresholdSeconds;
+        SilenceThresholdInput.SelectionChanged += SilenceThresholdChanged;
         var endpoint = new RecordingControlEndpoint(controller, () => McpEnabled.IsChecked == true && !exiting, () => busy);
         controlPipe = new LocalControlPipeServer(LocalControlProtocol.PipeName(App.DataDirectory), request =>
-            Dispatcher.InvokeAsync(() => endpoint.HandleAsync(request)).Task.Unwrap());
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (request.Method != WindowActivation.RequestMethod) return endpoint.HandleAsync(request);
+                if (exiting) return Task.FromResult(new ControlReply(Error: "Voice Keepは終了処理中です。"));
+                RestoreWindow();
+                return Task.FromResult(new ControlReply());
+            }).Task.Unwrap());
         trayMenu = new Forms.ContextMenuStrip();
         trayMenu.Items.Add("メイン画面を開く", null, (_, _) => Dispatcher.Invoke(RestoreWindow));
         trayMenu.Items.Add("録音履歴", null, (_, _) => Dispatcher.Invoke(ShowHistory));
@@ -78,11 +88,11 @@ public partial class MainWindow : Window
         timer.Start();
         Loaded += async (_, _) =>
         {
-            string inspectedFolder = folder;
+            string inspectedFolder = settings.SaveFolder;
             try
             {
                 var incomplete = await Task.Run(() => IncompleteRecordings.Find(inspectedFolder));
-                if (incomplete.Count > 0 && inspectedFolder == folder && session is null && !busy && !exiting && StateText.Text == "待機中")
+                if (incomplete.Count > 0 && inspectedFolder == settings.SaveFolder && session is null && !busy && !exiting && StateText.Text == "待機中")
                     ResultText.Text = $"未完了の録音が{incomplete.Count}件あります。\n元のファイルは保存先に保持しています。";
             }
             catch (Exception ex) { ShowError("未完了の録音を確認できませんでした: " + ex.Message); }
@@ -109,6 +119,7 @@ public partial class MainWindow : Window
         busy = true;
         RecordButton.IsEnabled = false;
         FolderButton.IsEnabled = false;
+        SilenceThresholdInput.IsEnabled = false;
         SchedulePanel.IsEnabled = false;
         if (session is { } active)
         {
@@ -167,6 +178,7 @@ public partial class MainWindow : Window
         RecordButton.Content = session is null ? "録音を開始" : "録音を停止";
         RecordButton.IsEnabled = !processing;
         FolderButton.IsEnabled = !processing && session is null;
+        SilenceThresholdInput.IsEnabled = FolderButton.IsEnabled;
         SchedulePanel.IsEnabled = !processing;
     }
 
@@ -210,6 +222,7 @@ public partial class MainWindow : Window
         RecordButton.Content = "録音を開始";
         RecordButton.IsEnabled = !exiting;
         FolderButton.IsEnabled = !exiting;
+        SilenceThresholdInput.IsEnabled = !exiting;
         SchedulePanel.IsEnabled = !exiting;
     }
 
@@ -267,7 +280,7 @@ public partial class MainWindow : Window
     {
         Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        Activate();
+        if (!Activate()) WindowActivation.FlashTaskbar(new System.Windows.Interop.WindowInteropHelper(this).Handle);
     }
 
     private void Notify(string title, string message, bool error)
@@ -317,27 +330,47 @@ public partial class MainWindow : Window
 
     private async void FolderClick(object sender, RoutedEventArgs e)
     {
-        if (busy || session is not null || exiting || controller.GetStatus().State is "starting" or "finalizing") return;
+        if (!CanChangeSettings()) return;
         busy = true;
-        var picker = new Microsoft.Win32.OpenFolderDialog { Title = "録音の保存先", InitialDirectory = folder };
+        var picker = new Microsoft.Win32.OpenFolderDialog { Title = "録音の保存先", InitialDirectory = settings.SaveFolder };
         if (picker.ShowDialog(this) != true) { ResetControls(); return; }
-        operation = ChangeFolderAsync(picker.FolderName);
+        operation = SaveSettingsAsync(settings with { SaveFolder = picker.FolderName });
         await operation;
     }
 
-    private async Task ChangeFolderAsync(string selectedFolder)
+    private bool CanChangeSettings() =>
+        !busy && !exiting && session is null && controller.GetStatus().State is not ("starting" or "finalizing");
+
+    private async void SilenceThresholdChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (SilenceThresholdInput.SelectedItem is not int seconds || seconds == settings.SilenceThresholdSeconds) return;
+        if (!CanChangeSettings())
+        {
+            SilenceThresholdInput.SelectedItem = settings.SilenceThresholdSeconds;
+            return;
+        }
+        operation = SaveSettingsAsync(settings with { SilenceThresholdSeconds = seconds });
+        await operation;
+    }
+
+    private async Task SaveSettingsAsync(AppSettings updated)
     {
         busy = true;
         RecordButton.IsEnabled = false;
         FolderButton.IsEnabled = false;
+        SilenceThresholdInput.IsEnabled = false;
         try
         {
-            await Task.Run(() => store.SaveSettings(new AppSettings(selectedFolder)));
-            folder = selectedFolder;
-            controller.SetFolder(folder);
-            FolderText.Text = folder;
+            await Task.Run(() => store.SaveSettings(updated));
+            controller.SetSettings(updated);
+            settings = updated;
+            FolderText.Text = settings.SaveFolder;
         }
-        catch (Exception ex) { ShowError("保存先の設定を保存できませんでした: " + ex.Message); }
+        catch (Exception ex)
+        {
+            SilenceThresholdInput.SelectedItem = settings.SilenceThresholdSeconds;
+            ShowError("録音設定を保存できませんでした: " + ex.Message);
+        }
         finally { ResetControls(); }
     }
 
@@ -364,6 +397,7 @@ public partial class MainWindow : Window
         SchedulePanel.IsEnabled = false;
         RecordButton.IsEnabled = false;
         FolderButton.IsEnabled = false;
+        SilenceThresholdInput.IsEnabled = false;
         exitMenu.Enabled = false;
         await operation;
         if (session is not null) StateText.Text = "録音停止処理中";

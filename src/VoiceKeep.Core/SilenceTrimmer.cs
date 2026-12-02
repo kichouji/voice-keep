@@ -18,11 +18,12 @@ public sealed class SilenceTrimmer
     public long CutSamples => InputSamples - OutputSamples -
         (!HasSpeech ? leadingCount : extended ? tail.Length : pendingCount);
 
-    public SilenceTrimmer(int sampleRate, PcmSink sink)
+    public SilenceTrimmer(int sampleRate, PcmSink sink, int silenceThresholdSeconds = SilenceThreshold.DefaultSeconds)
     {
         if (sampleRate <= 0 || sampleRate % 2 != 0) throw new ArgumentOutOfRangeException(nameof(sampleRate));
+        SilenceThreshold.Validate(silenceThresholdSeconds);
         this.sink = sink;
-        pending = new float[checked(sampleRate * 30)];
+        pending = new float[checked(sampleRate * silenceThresholdSeconds)];
         tail = new float[sampleRate / 2];
         leadingTail = new float[sampleRate];
     }

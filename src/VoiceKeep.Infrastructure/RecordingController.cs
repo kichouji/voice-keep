@@ -7,7 +7,7 @@ public sealed class RecordingController : IRecordingControl
 {
     private readonly object gate = new();
     private readonly LocalDataStore store;
-    private readonly Func<string, int?, Task<RecordingSession>> start;
+    private readonly Func<AppSettings, int?, Task<RecordingSession>> start;
     // Keep accepted IDs for this process lifetime; reject new requests at the bound rather than replay an old start.
     private readonly Dictionary<Guid, Task<RecordingStatus>> starts = new();
     private readonly Dictionary<Guid, Task<RecordingCompletion>> completions = new();
@@ -19,14 +19,15 @@ public sealed class RecordingController : IRecordingControl
     private RecordingSession? active;
     private RecordingResult? lastResult;
     private RecordingCompletion? lastCompletion;
-    private string folder;
+    private AppSettings settings;
     private int? scheduledMinutes;
 
-    public RecordingController(LocalDataStore store, string folder) : this(store, folder,
-        (path, minutes) => RecordingSession.StartAsync(path, scheduledMinutes: minutes)) { }
+    public RecordingController(LocalDataStore store, AppSettings settings) : this(store, settings,
+        (options, minutes) => RecordingSession.StartAsync(options.SaveFolder, scheduledMinutes: minutes,
+            silenceThresholdSeconds: options.SilenceThresholdSeconds)) { }
 
-    internal RecordingController(LocalDataStore store, string folder, Func<string, int?, Task<RecordingSession>> start)
-    { this.store = store; this.folder = folder; this.start = start; }
+    internal RecordingController(LocalDataStore store, AppSettings settings, Func<AppSettings, int?, Task<RecordingSession>> start)
+    { this.store = store; this.settings = settings; this.start = start; }
 
     public RecordingSession? ActiveSession { get { lock (gate) return active; } }
     public RecordingResult? LastResult { get { lock (gate) return lastResult; } }
@@ -38,12 +39,13 @@ public sealed class RecordingController : IRecordingControl
         lock (gate) return new(state, active?.SessionId, active?.Elapsed.TotalSeconds ?? 0, scheduledMinutes, error);
     }
 
-    public void SetFolder(string value)
+    public void SetSettings(AppSettings value)
     {
         lock (gate)
         {
-            if (exiting || active is not null || state == "starting") throw new InvalidOperationException("録音中・終了中は保存先を変更できません。");
-            folder = value;
+            if (exiting || active is not null || state is "starting" or "finalizing")
+                throw new InvalidOperationException("録音中・処理中・終了中は録音設定を変更できません。");
+            settings = value;
         }
     }
 
@@ -73,17 +75,17 @@ public sealed class RecordingController : IRecordingControl
             var promise = new TaskCompletionSource<RecordingStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
             starting = promise.Task;
             starts.Add(requestId, starting);
-            _ = StartCoreAsync(folder, scheduledMinutes, promise);
+            _ = StartCoreAsync(settings, scheduledMinutes, promise);
             return starting;
         }
     }
 
-    private async Task StartCoreAsync(string path, int? minutes, TaskCompletionSource<RecordingStatus> promise)
+    private async Task StartCoreAsync(AppSettings options, int? minutes, TaskCompletionSource<RecordingStatus> promise)
     {
         await Task.Yield();
         try
         {
-            var session = await start(path, minutes);
+            var session = await start(options, minutes);
             lock (gate)
             {
                 active = session;

@@ -1,6 +1,6 @@
 namespace VoiceKeep.Core;
 
-public sealed record AppSettings(string SaveFolder);
+public sealed record AppSettings(string SaveFolder, int SilenceThresholdSeconds = SilenceThreshold.DefaultSeconds);
 
 public enum RecordingOutcome { ManualStop, AutomaticStop, Error }
 

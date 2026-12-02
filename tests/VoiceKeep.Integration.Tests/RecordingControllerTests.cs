@@ -10,23 +10,48 @@ public sealed class RecordingControllerTests : IDisposable
     private readonly LocalDataStore store;
     public RecordingControllerTests() { Directory.CreateDirectory(folder); store = new(folder); }
 
-    private sealed class Source : IAudioCapture
+    private sealed class Source(int samples = 512, bool waitForStop = true) : IAudioCapture
     {
         public void Run(Action<CaptureBlock> emit, Action<string> ready, CancellationToken cancellation)
         {
             ready("Generated audio only");
-            emit(new CaptureBlock(new float[512]));
-            cancellation.WaitHandle.WaitOne();
+            emit(new CaptureBlock(new float[samples]));
+            if (waitForStop) cancellation.WaitHandle.WaitOne();
         }
     }
 
-    private RecordingController Controller(RecordingEnvironment? environment = null) => new(store, folder,
-        (path, minutes) => RecordingSession.StartAsync(path, new Source(), environment ?? TestRecordingEnvironment.Create(), minutes));
+    private RecordingController Controller(RecordingEnvironment? environment = null) => new(store, new AppSettings(folder),
+        (options, minutes) => RecordingSession.StartAsync(options.SaveFolder, new Source(), environment ?? TestRecordingEnvironment.Create(), minutes,
+            options.SilenceThresholdSeconds));
+
+    [Theory]
+    [InlineData(5, 250, true)]
+    [InlineData(10, 250, false)]
+    [InlineData(10, 400, true)]
+    [InlineData(30, 400, false)]
+    public async Task NewRecordingsUseTheSelectedSilenceThreshold(int threshold, int frames, bool cuts)
+    {
+        var environment = TestRecordingEnvironment.Create() with { CreateVad = () => new ScriptedVad(frame => frame == 0 ? 1 : 0) };
+        var settings = new AppSettings(folder);
+        var controller = new RecordingController(store, settings, (options, minutes) =>
+            RecordingSession.StartAsync(options.SaveFolder, new Source(frames * 512, waitForStop: false), environment, minutes,
+                options.SilenceThresholdSeconds));
+        controller.SetSettings(settings with { SilenceThresholdSeconds = threshold });
+        var reply = await LocalControlProtocol.ExecuteAsync(controller, new("start_recording", Guid.NewGuid()));
+        Assert.Null(reply.Error);
+        await controller.ExitAsync().WaitAsync(TimeSpan.FromSeconds(20));
+        var result = Assert.IsType<RecordingResult>(controller.LastResult);
+        Assert.Null(result.Error);
+        Assert.False(result.NoSpeechDetected);
+        int savedSamples = cuts ? 16000 + 11 * 512 : frames * 512;
+        Assert.Equal(savedSamples / 16000d, result.Saved.TotalSeconds, 6);
+        Assert.Equal((frames * 512 - savedSamples) / 16000d, result.Cut.TotalSeconds, 6);
+    }
 
     [Fact]
     public async Task McpRepliesDoNotExposeLocalPathsFromStartupExceptions()
     {
-        var controller = new RecordingController(store, folder, (_, _) => throw new InvalidOperationException("Injected: " + folder));
+        var controller = new RecordingController(store, new AppSettings(folder), (_, _) => throw new InvalidOperationException("Injected: " + folder));
         var reply = await LocalControlProtocol.ExecuteAsync(controller, new("start_recording", Guid.NewGuid()));
         Assert.NotNull(reply.Error);
         Assert.DoesNotContain(folder, reply.Error);
@@ -71,7 +96,7 @@ public sealed class RecordingControllerTests : IDisposable
     [Fact]
     public async Task RequestCacheRejectsNewStartsAtItsBoundAndRetainsReplayProtection()
     {
-        var controller = new RecordingController(store, folder, (_, _) => throw new IOException("Injected failure"));
+        var controller = new RecordingController(store, new AppSettings(folder), (_, _) => throw new IOException("Injected failure"));
         var first = Guid.NewGuid();
         await Assert.ThrowsAsync<IOException>(() => controller.StartAsync(first));
         for (int i = 1; i < 256; i++) await Assert.ThrowsAsync<IOException>(() => controller.StartAsync(Guid.NewGuid()));
@@ -120,11 +145,12 @@ public sealed class RecordingControllerTests : IDisposable
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var controller = new RecordingController(store, folder, async (path, minutes) =>
+        var controller = new RecordingController(store, new AppSettings(folder), async (options, minutes) =>
         {
             entered.SetResult();
             await release.Task;
-            return await RecordingSession.StartAsync(path, new Source(), TestRecordingEnvironment.Create(), minutes);
+            return await RecordingSession.StartAsync(options.SaveFolder, new Source(), TestRecordingEnvironment.Create(), minutes,
+                options.SilenceThresholdSeconds);
         });
         var starting = controller.StartAsync(Guid.NewGuid());
         await entered.Task;
@@ -142,7 +168,7 @@ public sealed class RecordingControllerTests : IDisposable
     public async Task FailedStartIsReplayedWithoutRetryAndCanExit()
     {
         int attempts = 0;
-        var controller = new RecordingController(store, folder, (_, _) => { attempts++; throw new IOException("Injected failure"); });
+        var controller = new RecordingController(store, new AppSettings(folder), (_, _) => { attempts++; throw new IOException("Injected failure"); });
         Guid id = Guid.NewGuid();
         await Assert.ThrowsAsync<IOException>(() => controller.StartAsync(id));
         await Assert.ThrowsAsync<IOException>(() => controller.StartAsync(id));

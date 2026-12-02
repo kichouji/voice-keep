@@ -113,20 +113,21 @@ public sealed class RecordingGuardTests : IDisposable
     [Fact]
     public async Task SegmentChangesDoNotCombineShortPausesAcrossCaptureGaps()
     {
+        const int pauseSamples = 4 * 16000;
         var source = new Source((emit, ready, _) =>
         {
             ready("Speaker A");
             emit(new CaptureBlock(new float[512]));
-            emit(new CaptureBlock(new float[320017]));
+            emit(new CaptureBlock(new float[pauseSamples]));
             emit(new CaptureBlock(Array.Empty<float>(), "Speaker B", true));
-            emit(new CaptureBlock(new float[320017]));
+            emit(new CaptureBlock(new float[pauseSamples]));
         });
-        // Establish speech before the pauses; leading silence now has its own rule.
+        // Neither pause reaches five seconds on its own, but merging them would trigger a cut.
         var environment = EnvironmentForTest() with { CreateVad = () => new ScriptedVad(frame => frame == 0 ? 1 : 0) };
         var session = await RecordingSession.StartAsync(folder, source, environment);
         var result = await session.Completion.WaitAsync(TimeSpan.FromSeconds(20));
         Assert.Null(result.Error);
-        Assert.Equal((512 + 640034) / 16000d, result.Saved.TotalSeconds, 5);
+        Assert.Equal((512 + 2 * pauseSamples) / 16000d, result.Saved.TotalSeconds, 5);
         Assert.Equal(TimeSpan.Zero, result.Cut);
         Assert.Equal("Speaker B", session.DeviceName);
         Assert.Equal(1, released);

@@ -26,6 +26,7 @@ public sealed class RecordingSession
     private readonly string folder;
     private readonly IAudioCapture? captureSource;
     private readonly RecordingEnvironment environment;
+    private readonly int silenceThresholdSeconds;
     private readonly Guid sessionId = Guid.NewGuid();
     private BufferedRecordingLog log = null!;
     private string deviceName = "";
@@ -42,16 +43,25 @@ public sealed class RecordingSession
     public TimeSpan Cut => TimeSpan.FromSeconds(Interlocked.Read(ref cutSamples) / 16000d);
     public float Level => Volatile.Read(ref level);
 
-    private RecordingSession(string folder, IAudioCapture? source, RecordingEnvironment environment, int? scheduledMinutes)
-    { this.folder = folder; captureSource = source; this.environment = environment; scheduledStopMinutes = scheduledMinutes; }
+    private RecordingSession(string folder, IAudioCapture? source, RecordingEnvironment environment, int? scheduledMinutes, int silenceThresholdSeconds)
+    {
+        this.folder = folder;
+        captureSource = source;
+        this.environment = environment;
+        scheduledStopMinutes = scheduledMinutes;
+        this.silenceThresholdSeconds = silenceThresholdSeconds;
+    }
 
-    public static Task<RecordingSession> StartAsync(string folder, IAudioCapture? captureSource = null, int? scheduledMinutes = null) =>
-        StartAsync(folder, captureSource, new RecordingEnvironment(), scheduledMinutes);
+    public static Task<RecordingSession> StartAsync(string folder, IAudioCapture? captureSource = null, int? scheduledMinutes = null,
+        int silenceThresholdSeconds = SilenceThreshold.DefaultSeconds) =>
+        StartAsync(folder, captureSource, new RecordingEnvironment(), scheduledMinutes, silenceThresholdSeconds);
 
-    internal static async Task<RecordingSession> StartAsync(string folder, IAudioCapture? source, RecordingEnvironment environment, int? scheduledMinutes = null)
+    internal static async Task<RecordingSession> StartAsync(string folder, IAudioCapture? source, RecordingEnvironment environment,
+        int? scheduledMinutes = null, int silenceThresholdSeconds = SilenceThreshold.DefaultSeconds)
     {
         ValidateSchedule(scheduledMinutes);
-        var session = new RecordingSession(folder, source, environment, scheduledMinutes);
+        SilenceThreshold.Validate(silenceThresholdSeconds);
+        var session = new RecordingSession(folder, source, environment, scheduledMinutes, silenceThresholdSeconds);
         session.Completion = Task.Run(session.RunAsync);
         try { await session.ready.Task; }
         catch { await session.Completion; throw; }
@@ -194,7 +204,7 @@ public sealed class RecordingSession
                 try { writer = environment.CreateWriter(partial); break; }
                 catch (IOException ex) when ((ex.HResult & 0xffff) is 80 or 183) { }
             }
-            trimmer = new SilenceTrimmer(16000, writer.Write);
+            trimmer = new SilenceTrimmer(16000, writer.Write, silenceThresholdSeconds);
             protection = new SpeechProtection(trimmer);
             producer = Task.Run(() =>
             {

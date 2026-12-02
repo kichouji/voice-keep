@@ -6,19 +6,24 @@ namespace VoiceKeep.Core.Tests;
 public class SilenceTrimmerTests
 {
     [Theory]
-    [InlineData(10, 10)]
-    [InlineData(20, 20)]
-    [InlineData(29.99, 29.99)]
-    [InlineData(30, 1)]
-    [InlineData(30.01, 1)]
-    [InlineData(60, 1)]
-    [InlineData(600, 1)]
-    public void KeepsShortSilenceAndCutsLongSilence(double seconds, double expected)
+    [InlineData(5, 79999, 79999)]
+    [InlineData(5, 80000, 16000)]
+    [InlineData(5, 80001, 16000)]
+    [InlineData(10, 159999, 159999)]
+    [InlineData(10, 160000, 16000)]
+    [InlineData(10, 160001, 16000)]
+    [InlineData(30, 160000, 160000)]
+    [InlineData(30, 320000, 320000)]
+    [InlineData(30, 479999, 479999)]
+    [InlineData(30, 480000, 16000)]
+    [InlineData(30, 480001, 16000)]
+    [InlineData(30, 960000, 16000)]
+    [InlineData(30, 9600000, 16000)]
+    public void KeepsShortSilenceAndCutsLongSilence(int threshold, int remaining, int expectedSamples)
     {
         long written = 0;
-        var trimmer = new SilenceTrimmer(16000, s => written += s.Length);
+        var trimmer = new SilenceTrimmer(16000, s => written += s.Length, threshold);
         trimmer.Push(new float[] { -1 }, true);
-        int remaining = (int)(seconds * 16000);
         var frame = new float[512];
         while (remaining > 0)
         {
@@ -28,7 +33,7 @@ public class SilenceTrimmerTests
         }
         trimmer.Complete();
         trimmer.Complete();
-        Assert.Equal(1 + (long)(expected * 16000), written);
+        Assert.Equal(1 + expectedSamples, written);
         Assert.Equal(trimmer.InputSamples - written, trimmer.CutSamples);
     }
 
@@ -59,12 +64,22 @@ public class SilenceTrimmerTests
         int written = 0;
         var trimmer = new SilenceTrimmer(1000, s => written += s.Length);
         trimmer.Push(new float[] { -1 }, true);
-        trimmer.Push(new float[20000], false);
+        trimmer.Push(new float[4000], false);
         trimmer.Push(new float[100], true);
-        trimmer.Push(new float[20000], false);
+        trimmer.Push(new float[4000], false);
         trimmer.Complete();
-        Assert.Equal(40101, written);
+        Assert.Equal(8101, written);
         Assert.Equal(0, trimmer.CutSamples);
+    }
+
+    [Fact]
+    public void DefaultCutsAtFiveSeconds()
+    {
+        var trimmer = new SilenceTrimmer(1000, _ => { });
+        trimmer.Push(new float[] { -1 }, true);
+        trimmer.Push(new float[5000], false);
+        trimmer.Complete();
+        Assert.Equal(4000, trimmer.CutSamples);
     }
 
     [Theory]
@@ -112,7 +127,7 @@ public class SilenceTrimmerTests
         var trim = new SilenceTrimmer(1000, s => output.AddRange(s.ToArray()));
         trim.Push(new float[] { -1 }, true);
         trim.FlushSegment();
-        var pause = Enumerable.Range(0, 20000).Select(i => (float)i).ToArray();
+        var pause = Enumerable.Range(0, 4000).Select(i => (float)i).ToArray();
         trim.Push(pause, false);
         trim.Complete();
         Assert.Equal(new float[] { -1 }.Concat(pause), output);
